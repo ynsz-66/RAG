@@ -12,7 +12,6 @@ dependencies = [
   "pystemmer>=3.1.0",
   "fire>=0.7.1",
   "qdrant-client>=1.20.0",
-  "fastembed",
   "openai>=3.51.0",
   "ollama>=0.6.3",
   "rich>=13.7",

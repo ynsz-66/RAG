@@ -39,19 +39,19 @@ ollama pull qwen3:8b         # chat model (answer, rewrite)
 ollama pull bge-m3           # embedding model
 ```
 
-The reranker runs locally with [fastembed](https://github.com/qdrant/fastembed) and downloads its model on first use.
+The reranker runs on a [llama.cpp](https://github.com/ggml-org/llama.cpp) server, whose URL you must set in `LLAMACPP_RERANK_URL`
+(e.g. `llama-server -hf gpustack/bge-reranker-v2-m3-GGUF:Q8_0 --reranking -ngl 99 -c 8192 -np 4 -b 2048 -ub 2048 --port 8002`).
 
-The models above are only defaults: set any model you have pulled in the variables below
-(any [fastembed](https://qdrant.github.io/fastembed/examples/Supported_Models/) cross-encoder for `FASTEMBED_RERANK_MODEL`).
+The models above are only defaults: set any model you have pulled in the variables below.
 
 | Variable                 | Default                   | Used for                        |
 |--------------------------|---------------------------|---------------------------------|
-| `OLLAMA_LLM_URL`         | `http://localhost:11434`  | chat (answer, rewrite)          |
+| `OLLAMA_LLM_URL`         | *(required)*              | chat (answer, rewrite), **without** `/v1` (e.g. `http://localhost:11434`) |
 | `OLLAMA_LLM_MODEL`       | `qwen3:0.6b`              | chat model                      |
 | `OLLAMA_REWRITE_MODEL`   | `OLLAMA_LLM_MODEL`        | chat model for the rewrite only |
-| `OLLAMA_EMBED_URL`       | `http://localhost:11434`  | embeddings                      |
+| `OLLAMA_EMBED_URL`       | *(required)*              | embeddings, **without** `/v1` (e.g. `http://localhost:11434`) |
 | `OLLAMA_EMBED_MODEL`     | `BGE-M3`                  | embedding model                 |
-| `FASTEMBED_RERANK_MODEL` | `BAAI/bge-reranker-v2-m3` | fastembed cross-encoder         |
+| `LLAMACPP_RERANK_URL`    | *(required)*              | reranker: `llama-server --reranking` at this URL, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
 
 ### `LLM=vllm` *(default)*
 
@@ -70,14 +70,14 @@ These models are only defaults: serve any model vLLM supports, then set the same
 | Variable            | Default                    | Used for                    |
 |---------------------|----------------------------|-----------------------------|
 | `VLLM_API_KEY`      | `EMPTY`                    | same value as `--api-key`; if you have none, generate it with `openssl rand -hex 32` |
-| `VLLM_LLM_URL`      | `http://localhost:8000/v1` | chat, **with** `/v1`        |
+| `VLLM_LLM_URL`      | *(required)*               | chat, **with** `/v1` (e.g. `http://localhost:8000/v1`) |
 | `VLLM_LLM_MODEL`    | `Qwen/Qwen3-8B-AWQ`        | chat model                  |
-| `VLLM_EMBED_URL`    | `http://localhost:8001/v1` | embeddings, **with** `/v1`  |
+| `VLLM_EMBED_URL`    | *(required)*               | embeddings, **with** `/v1` (e.g. `http://localhost:8001/v1`) |
 | `VLLM_EMBED_MODEL`  | `BAAI/bge-m3`              | embedding model             |
-| `VLLM_RERANK_URL`   | `http://localhost:8002/v1` | reranker, **with** `/v1`    |
+| `VLLM_RERANK_URL`   | *(required)*               | reranker, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
 | `VLLM_RERANK_MODEL` | `BAAI/bge-reranker-v2-m3`  | reranker model              |
 
-Use the machine's address instead of `localhost` if the servers run elsewhere, and always set `--api-key` if they are reachable from the internet.
+The server URLs have no default: set them in `.env` (`make` and the CLI stop with an explicit message if one the command needs is missing). Use the machine's address instead of `localhost` if the servers run elsewhere, and always set `--api-key` if they are reachable from the internet.
 
 Changing the embedding model changes the vectors: re-run `make index` for `embedding` / `hybrid`.
 
@@ -120,6 +120,14 @@ make index    METHOD=hybrid
 make retrieve Q="How do I load a LoRA adapter?" METHOD=hybrid RERANKER=True
 make answer   Q="How do I load a LoRA adapter?" METHOD=hybrid RERANKER=True
 ```
+
+### Use your own data
+
+`RAW` (top of the `Makefile`, default `data/raw/vllm-0.10.1`) is the folder that gets indexed.
+To try the RAG on your own documents, change that one line, e.g. `RAW = /path/to/my/docs`, then run `make index`:
+`retrieve`, `answer`, `demo` and `search-dataset` all query the index built from `RAW`, so nothing else needs to change.
+For a one-off run, pass it on the command line instead: `make index RAW=/path/to/my/docs`.
+The evaluation datasets only match the vLLM corpus, so `evaluate` is meaningful only with the default `RAW`.
 
 
 ### Make commands
@@ -224,7 +232,7 @@ Recall@k is the share found in the top-k, averaged over the questions.
 ## Stack
 
 [`bm25s`](https://github.com/xhluca/bm25s) · [Qdrant](https://qdrant.tech) · [vLLM](https://docs.vllm.ai) (`openai` client) ·
-Ollama (`httpx`) · [`fastembed`](https://github.com/qdrant/fastembed) · `pydantic` · `pypdf` · `fire` · `python-dotenv`
+Ollama (`httpx`) · llama.cpp (`httpx`) · `pydantic` · `pypdf` · `fire` · `python-dotenv`
 
 ## License
 

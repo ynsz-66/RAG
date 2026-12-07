@@ -3,7 +3,9 @@ from typing import Any, Iterator
 from openai import APIConnectionError, OpenAI
 
 from src.ollama_llm import OllamaLLM
-from src.var import VLLM_API_KEY, VLLM_LLM_MODEL, VLLM_LLM_URL, llm_backend
+from src.var import (
+    VLLM_API_KEY, VLLM_LLM_MODEL, VLLM_LLM_URL, llm_backend, require_url,
+)
 
 
 class OpenLLM:
@@ -23,7 +25,9 @@ class OpenLLM:
         temperature: float | None = None,
         repeat_penalty: float | None = None,
     ) -> None:
-        self.host = (host or VLLM_LLM_URL).rstrip("/")
+        self.host = (
+            host or require_url("VLLM_LLM_URL", VLLM_LLM_URL)
+        ).rstrip("/")
         self.model = model or VLLM_LLM_MODEL
         self.think = think
         self.temperature = temperature

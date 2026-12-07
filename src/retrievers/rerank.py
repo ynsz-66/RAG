@@ -1,24 +1,15 @@
 import logging
-from functools import lru_cache
-from typing import List
+from typing import Any, List
 
 import httpx
-from fastembed.rerank.cross_encoder import TextCrossEncoder
 
 from src.validators import MinimalSource
 from src.var import (
-    FASTEMBED_RERANK_MODEL, RERANK_CANDIDATES, VLLM_API_KEY,
-    VLLM_RERANK_MODEL, VLLM_RERANK_URL, llm_backend,
+    LLAMACPP_RERANK_URL, RERANK_CANDIDATES, VLLM_API_KEY,
+    VLLM_RERANK_MODEL, VLLM_RERANK_URL, llm_backend, require_url,
 )
 
 log = logging.getLogger(__name__)
-
-
-@lru_cache(maxsize=1)
-def get_reranker() -> TextCrossEncoder:
-    """Load the cross-encoder once, on first use (downloads it if missing)."""
-    log.debug(f"Loading reranker {FASTEMBED_RERANK_MODEL}")
-    return TextCrossEncoder(model_name=FASTEMBED_RERANK_MODEL)
 
 
 def no_jinja(text: str) -> str:
@@ -30,22 +21,28 @@ def no_jinja(text: str) -> str:
     return text
 
 
-def vllm_scores(query: str, texts: List[str]) -> List[float]:
-    """Score ``texts`` with vLLM's ``/rerank`` (results come sorted)."""
+def http_scores(
+    url: str, query: str, texts: List[str], model: str | None = None,
+    api_key: str | None = None,
+) -> List[float]:
+    """Score ``texts`` with a Jina-style ``POST {url}/rerank`` (vLLM or
+    llama.cpp ``llama-server``, which serves one model: no ``model``)."""
+    payload: dict[str, Any] = {
+        "query": no_jinja(query),
+        "documents": [no_jinja(t) for t in texts],
+    }
+    if model:
+        payload["model"] = model
     response = httpx.post(
-        f"{VLLM_RERANK_URL.rstrip('/')}/rerank",
-        headers={"Authorization": f"Bearer {VLLM_API_KEY}"},
-        json={
-            "model": VLLM_RERANK_MODEL,
-            "query": no_jinja(query),
-            "documents": [no_jinja(t) for t in texts],
-        },
+        f"{url.rstrip('/')}/rerank",
+        headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+        json=payload,
         timeout=300,
     )
     if response.is_error:
-        # vLLM puts the reason (e.g. prompt too long) in the body
+        # the server puts the reason (e.g. prompt too long) in the body
         raise RuntimeError(
-            f"vLLM /rerank {response.status_code} at {response.url}: "
+            f"/rerank {response.status_code} at {response.url}: "
             f"{response.text}"
         )
     scores = [0.0] * len(texts)
@@ -57,17 +54,22 @@ def vllm_scores(query: str, texts: List[str]) -> List[float]:
 def rerank(
     query: str, sources: List[MinimalSource], k: int
 ) -> List[MinimalSource]:
-    """Score (query, chunk) pairs with the cross-encoder, keep top-``k``."""
+    """Score (query, chunk) pairs with the cross-encoder, keep top-``k``:
+    vLLM with ``--llm vllm``, llama.cpp ``llama-server`` with ``ollama``."""
     if not sources:
         return []
+    texts = [f"{s.file_path}\n{s.content}" for s in sources]
     vllm = llm_backend() == "vllm"
-    target = (f"{VLLM_RERANK_MODEL} on {VLLM_RERANK_URL}" if vllm
-              else FASTEMBED_RERANK_MODEL)
+    url = (require_url("VLLM_RERANK_URL", VLLM_RERANK_URL) if vllm
+           else require_url("LLAMACPP_RERANK_URL", LLAMACPP_RERANK_URL))
+    target = f"{VLLM_RERANK_MODEL} on {url}" if vllm else f"llama.cpp on {url}"
     log.debug(f"reranker: calling {target} on {len(sources)} "
               f"candidates (RERANK_CANDIDATES={RERANK_CANDIDATES}) -> top {k}")
-    texts = [f"{s.file_path}\n{s.content}" for s in sources]
-    scores = (vllm_scores(query, texts) if vllm
-              else list(get_reranker().rerank(query, texts)))
+    if vllm:
+        scores = http_scores(url, query, texts,
+                             VLLM_RERANK_MODEL, VLLM_API_KEY)
+    else:
+        scores = http_scores(url, query, texts)
     ranked = sorted(
         zip(scores, sources), key=lambda pair: pair[0], reverse=True
     )

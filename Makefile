@@ -4,8 +4,7 @@ PYTHON      = python3
 ENV         = .venv/
 VLLM_VERSION = 0.10.1
 VLLM_DIR     = data/raw/vllm-$(VLLM_VERSION)
-RAW          = $(VLLM_DIR)/
-
+RAW          = $(VLLM_DIR)
 MAX_CHUNK_SIZE  = 2000
 
 QDRANT_STORAGE  = qdrant_storage/
@@ -26,6 +25,26 @@ STUDENT_ANSWER_PATH         =
 
 define require
 @test -n "$($(1))" || { printf "$(RED)Missing $(1)=... (make $(MAKECMDGOALS) $(1)=path)$(RESET)\n"; exit 1; }
+endef
+
+# Server URLs have no default (see .env): check the ones a target will call.
+# $(1): parts the target always uses; $(2): parts it uses only when
+# REWRITE (llm), METHOD=embedding|hybrid (embed) or RERANKER (rerank) ask.
+ON = $(filter True true 1,$(1))
+URL_vllm_llm      = VLLM_LLM_URL
+URL_vllm_embed    = VLLM_EMBED_URL
+URL_vllm_rerank   = VLLM_RERANK_URL
+URL_ollama_llm    = OLLAMA_LLM_URL
+URL_ollama_embed  = OLLAMA_EMBED_URL
+URL_ollama_rerank = LLAMACPP_RERANK_URL
+parts = $(1) $(filter $(2),$(if $(call ON,$(REWRITE)),llm) \
+	$(if $(filter embedding hybrid,$(METHOD)),embed) \
+	$(if $(call ON,$(RERANKER)),rerank))
+missing_urls = $(strip $(foreach v,$(sort $(foreach p,$(call parts,$(1),$(2)),\
+	$(URL_$(LLM)_$(p)))),$(if $($(v)),,$(v))))
+
+define require_urls
+@test -z "$(call missing_urls,$(1),$(2))" || { printf "$(RED)Missing server URL(s) for LLM=$(LLM): $(call missing_urls,$(1),$(2))\n  set in .env or run: make $(MAKECMDGOALS) $(firstword $(call missing_urls,$(1),$(2)))=http://<host>:<port>$(if $(filter OLLAMA_%,$(firstword $(call missing_urls,$(1),$(2)))),,/v1)$(RESET)\n"; exit 1; }
 endef
 
 GREEN   = \033[0;32m
@@ -124,25 +143,31 @@ check-q:
 	@test -n "$(Q)" || { printf "$(RED)Usage: make $(MAKECMDGOALS) Q=\"your question\"$(RESET)\n"; exit 1; }
 
 index:
+	$(call require_urls,,embed)
 	@uv run $(PYTHON) -m src index $(RAW) --max-chunk-size $(MAX_CHUNK_SIZE) --method $(METHOD) --llm $(LLM)
 
 retrieve: check-q
+	$(call require_urls,,llm embed rerank)
 	@uv run $(PYTHON) -m src retrieve "$(Q)" -k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM)
 
 answer: check-q
+	$(call require_urls,llm,embed rerank)
 	@uv run $(PYTHON) -m src answer "$(Q)" -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM)
 
 demo:
+	$(call require_urls,llm,embed rerank)
 	@uv run $(PYTHON) -m src demo -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
 
 search-dataset:
 	$(call require,DATASET_PATH)
 	$(call require,SAVE_DIRECTORY)
+	$(call require_urls,,llm embed rerank)
 	@uv run $(PYTHON) -m src search_dataset $(DATASET_PATH) $(SAVE_DIRECTORY) --k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM)
 
 answer-dataset:
 	$(call require,STUDENT_SEARCH_RESULTS_PATH)
 	$(call require,SAVE_DIRECTORY)
+	$(call require_urls,llm,)
 	@uv run $(PYTHON) -m src answer_dataset $(STUDENT_SEARCH_RESULTS_PATH) $(SAVE_DIRECTORY) --keep $(KEEP) --llm $(LLM)
 
 evaluate:

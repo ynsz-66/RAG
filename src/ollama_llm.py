@@ -3,7 +3,7 @@ from typing import Any, Iterator
 import httpx
 import ollama
 
-from src.var import OLLAMA_LLM_MODEL, OLLAMA_LLM_URL
+from src.var import OLLAMA_LLM_MODEL, OLLAMA_LLM_URL, require_url
 
 UNREACHABLE = (ConnectionError, httpx.ConnectError)
 
@@ -24,7 +24,9 @@ class OllamaLLM:
         temperature: float | None = None,
         repeat_penalty: float | None = None,
     ) -> None:
-        self.host = (host or OLLAMA_LLM_URL).rstrip("/")
+        self.host = (
+            host or require_url("OLLAMA_LLM_URL", OLLAMA_LLM_URL, "")
+        ).rstrip("/")
         self.model = model or OLLAMA_LLM_MODEL
         self.think = think
         self.options: dict[str, Any] = {

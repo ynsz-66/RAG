@@ -14,7 +14,7 @@ from src.validators import Chunk
 from src.var import (
     EMBED_QUERY_INSTRUCT, OLLAMA_EMBED_MODEL, OLLAMA_EMBED_URL,
     QDRANT_COLLECTION, QDRANT_URL, VLLM_API_KEY, VLLM_EMBED_MODEL,
-    VLLM_EMBED_URL, llm_backend,
+    VLLM_EMBED_URL, llm_backend, require_url,
 )
 
 BATCH_SIZE = 32
@@ -24,7 +24,8 @@ log = logging.getLogger(__name__)
 
 @lru_cache(maxsize=1)
 def embed_client() -> OpenAI:
-    return OpenAI(base_url=VLLM_EMBED_URL, api_key=VLLM_API_KEY, timeout=300)
+    return OpenAI(base_url=require_url("VLLM_EMBED_URL", VLLM_EMBED_URL),
+                  api_key=VLLM_API_KEY, timeout=300)
 
 
 def embed_target() -> str:
@@ -42,7 +43,7 @@ def embed(texts: List[str]) -> List[List[float]]:
         )
         return [item.embedding for item in result.data]
     response = httpx.post(
-        f"{OLLAMA_EMBED_URL}/api/embed",
+        f"{require_url('OLLAMA_EMBED_URL', OLLAMA_EMBED_URL, '')}/api/embed",
         json={"model": OLLAMA_EMBED_MODEL, "input": texts},
         timeout=300,
     )
