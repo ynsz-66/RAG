@@ -81,7 +81,7 @@ class CLI:
         prompt = answer_prompt(query, [s.content for s in sources])
         for delta in get_llm().chat_stream(SYSTEM, prompt, MAX_TOKENS):
             print(delta, end="", flush=True)
-            time.sleep(1)
+            time.sleep(0.01)
         print()
 
     def demo(
