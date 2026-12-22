@@ -2,9 +2,9 @@ import logging
 import re
 from typing import List
 
-from src.ollama_llm import OllamaLLM
-from src.openai_llm import OpenLLM, get_llm
-from src.var import (
+from rag.ollama_llm import OllamaLLM
+from rag.openai_llm import OpenLLM, get_llm
+from rag.var import (
     OLLAMA_REWRITE_MODEL,
     REWRITE_KEYWORDS_SYSTEM,
     REWRITE_QUERY_SYSTEM,

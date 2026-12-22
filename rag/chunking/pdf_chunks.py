@@ -4,7 +4,7 @@ from typing import List, Union
 
 from pypdf import PdfReader
 
-from src.validators import Chunk
+from rag.validators import Chunk
 
 log = logging.getLogger(__name__)
 

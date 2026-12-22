@@ -5,11 +5,11 @@ from typing import List
 from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException
 
-from src.retrievers.embedding.indexing import embed_query, embed_target
-from src.retrievers.rerank import rerank
-from src.retrievers.rewrite import reformulated_query
-from src.validators import MinimalSource
-from src.var import (
+from rag.retrievers.embedding.indexing import embed_query, embed_target
+from rag.retrievers.rerank import rerank
+from rag.retrievers.rewrite import reformulated_query
+from rag.validators import MinimalSource
+from rag.var import (
     QDRANT_COLLECTION, QDRANT_URL, RERANK_CANDIDATES
 )
 

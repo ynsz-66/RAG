@@ -2,7 +2,7 @@ import os
 import re
 from typing import List, Literal, Tuple
 
-from src.validators import Chunk
+from rag.validators import Chunk
 
 ChunkType = Literal[".py", ".md", ".pdf", ".txt"]
 

@@ -1,11 +1,20 @@
 from typing import Any, Iterator
 
-from openai import APIConnectionError, OpenAI
-
-from src.ollama_llm import OllamaLLM
-from src.var import (
+from rag.ollama_llm import OllamaLLM
+from rag.var import (
     VLLM_API_KEY, VLLM_LLM_MODEL, VLLM_LLM_URL, llm_backend, require_url,
 )
+
+
+def load_openai() -> Any:
+    """The ``openai`` package, only needed (and imported) with vLLM."""
+    try:
+        import openai
+    except ImportError:
+        raise ImportError(
+            "--llm vllm needs the openai package: install rag[vllm]"
+        ) from None
+    return openai
 
 
 class OpenLLM:
@@ -32,7 +41,8 @@ class OpenLLM:
         self.think = think
         self.temperature = temperature
         self.repeat_penalty = repeat_penalty
-        self.client = OpenAI(
+        self.openai = load_openai()
+        self.client = self.openai.OpenAI(
             base_url=self.host, api_key=VLLM_API_KEY, timeout=self.TIMEOUT
         )
 
@@ -73,7 +83,7 @@ class OpenLLM:
             response = self.client.chat.completions.create(
                 **self.options(system, user, max_new_tokens)
             )
-        except APIConnectionError as exc:
+        except self.openai.APIConnectionError as exc:
             raise self.unreachable(exc) from exc
         return str(response.choices[0].message.content or "")
 
@@ -88,7 +98,7 @@ class OpenLLM:
             for chunk in stream:
                 if chunk.choices and chunk.choices[0].delta.content:
                     yield chunk.choices[0].delta.content
-        except APIConnectionError as exc:
+        except self.openai.APIConnectionError as exc:
             raise self.unreachable(exc) from exc
 
 

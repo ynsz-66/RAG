@@ -1,9 +1,10 @@
 import os
 from bm25s.stopwords import STOPWORDS_EN, STOPWORDS_FRENCH  # type: ignore
 import Stemmer
-from dotenv import load_dotenv
+from dotenv import find_dotenv, load_dotenv
 
-load_dotenv()
+# usecwd: the host project's .env, not one next to the installed package
+load_dotenv(find_dotenv(usecwd=True))
 
 SYSTEM = (
     "You answer questions using ONLY the provided sources. "
@@ -47,7 +48,7 @@ QDRANT_HYBRID_COLLECTION = os.environ.get(
 RERANK_CANDIDATES = int(os.environ.get("RERANK_CANDIDATES", 50))
 # --llm ollama: llama.cpp `llama-server --reranking`
 LLAMACPP_RERANK_URL = os.environ.get("LLAMACPP_RERANK_URL", "")
-# --llm vllm (default): OpenAI-compatible vLLM; ollama: Ollama + llama.cpp
+# --llm ollama (default): Ollama + llama.cpp; vllm: OpenAI-compatible vLLM
 LLM_BACKENDS = ("vllm", "ollama")
 VLLM_API_KEY = os.environ.get("VLLM_API_KEY", "EMPTY")
 VLLM_LLM_URL = os.environ.get("VLLM_LLM_URL", "")
@@ -75,7 +76,7 @@ def require_url(name: str, value: str, path: str = "/v1") -> str:
 
 def llm_backend() -> str:
     """Current backend, read at call time (``CLI --llm`` sets the env)."""
-    backend = os.environ.get("LLM_BACKEND", "vllm").lower()
+    backend = os.environ.get("LLM_BACKEND", "ollama").lower()
     if backend not in LLM_BACKENDS:
         raise ValueError(
             f"--llm must be one of {LLM_BACKENDS}, got {backend!r}"
@@ -85,7 +86,12 @@ def llm_backend() -> str:
 
 # None -> OllamaLLM falls back to OLLAMA_LLM_MODEL
 OLLAMA_REWRITE_MODEL = os.environ.get("OLLAMA_REWRITE_MODEL")
-REWRITE_KEYWORDS_SYSTEM = (
+# What the indexed files are about, for the rewrite prompts (any text);
+# "vllm" selects the prompts tuned for the evaluation corpus
+CORPUS = os.environ.get("CORPUS", "").strip()
+IS_VLLM_CORPUS = CORPUS.lower() == "vllm"
+ABOUT = f" about {CORPUS}" if CORPUS else ""
+VLLM_REWRITE_KEYWORDS_SYSTEM = (
     "You turn a user question about vLLM (an LLM inference engine) into "
     "search keywords for its documentation and source code.\n"
     "Rules:\n"
@@ -108,7 +114,7 @@ REWRITE_KEYWORDS_SYSTEM = (
     "tensor_parallel_size distributed multi-GPU serving "
     "pipeline_parallel_size vllm serve"
 )
-REWRITE_QUERY_SYSTEM = (
+VLLM_REWRITE_QUERY_SYSTEM = (
     "You rewrite a vague or sloppy user question about vLLM (an LLM "
     "inference engine) into one clear technical question for semantic "
     "search over its documentation and source code.\n"
@@ -129,4 +135,41 @@ REWRITE_QUERY_SYSTEM = (
     "Q: multi gpu serve ??\n"
     "How do I serve a model across multiple GPUs with tensor or pipeline "
     "parallelism in vLLM?"
+)
+GENERIC_KEYWORDS_SYSTEM = (
+    f"You turn a user question{ABOUT} into search keywords for a "
+    "collection of documents.\n"
+    "Rules:\n"
+    "- Output ONE line of 4 to 8 keywords, space separated, in the "
+    "language of the question.\n"
+    "- Copy names and exact identifiers unchanged.\n"
+    "- Fix typos, expand abbreviations, add close synonyms.\n"
+    "- No sentence, no explanation, no quotes, no prefix.\n"
+    "Examples:\n"
+    "Q: how reset pasword ?\n"
+    "reset password account recovery change credentials\n"
+    "Q: comment installer le projet\n"
+    "installer projet installation configuration prérequis dépendances"
+)
+GENERIC_QUERY_SYSTEM = (
+    f"You rewrite a vague or sloppy user question{ABOUT} into one clear "
+    "question for semantic search over a collection of documents.\n"
+    "Rules:\n"
+    "- Output ONE sentence, at most 30 words, in the language of the "
+    "question.\n"
+    "- Use precise vocabulary; keep names and exact identifiers "
+    "unchanged.\n"
+    "- Do NOT answer the question. No explanation, no quotes, no prefix.\n"
+    "Examples:\n"
+    "Q: how reset pasword ?\n"
+    "How do I reset the password of my account?\n"
+    "Q: comment installer le projet\n"
+    "Quelles sont les étapes et les prérequis pour installer le projet ?"
+)
+REWRITE_KEYWORDS_SYSTEM = (
+    VLLM_REWRITE_KEYWORDS_SYSTEM if IS_VLLM_CORPUS
+    else GENERIC_KEYWORDS_SYSTEM
+)
+REWRITE_QUERY_SYSTEM = (
+    VLLM_REWRITE_QUERY_SYSTEM if IS_VLLM_CORPUS else GENERIC_QUERY_SYSTEM
 )

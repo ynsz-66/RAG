@@ -3,7 +3,7 @@ from typing import Any, Iterator
 import httpx
 import ollama
 
-from src.var import OLLAMA_LLM_MODEL, OLLAMA_LLM_URL, require_url
+from rag.var import OLLAMA_LLM_MODEL, OLLAMA_LLM_URL, require_url
 
 UNREACHABLE = (ConnectionError, httpx.ConnectError)
 

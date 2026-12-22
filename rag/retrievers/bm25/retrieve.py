@@ -3,10 +3,10 @@ import json
 from typing import Any, Dict, List, Tuple
 
 import bm25s  # type: ignore[import-untyped]
-from src.retrievers.rerank import rerank
-from src.retrievers.rewrite import keywords_query
-from src.validators import MinimalSource
-from src.var import (
+from rag.retrievers.rerank import rerank
+from rag.retrievers.rewrite import keywords_query
+from rag.validators import MinimalSource
+from rag.var import (
     CHUNKS_PATH,
     INDEX_DIR,
     RERANK_CANDIDATES,

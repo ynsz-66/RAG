@@ -11,11 +11,12 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 
-from src.openai_llm import get_llm
-from src.validators import MinimalSource
-from src.var import (
-    CHUNKS_PATH, INDEX_DIR, MAX_TOKENS, QDRANT_COLLECTION,
-    QDRANT_HYBRID_COLLECTION, QDRANT_URL, SYSTEM, answer_prompt,
+from rag.openai_llm import get_llm
+from rag.validators import MinimalSource
+from rag.var import (
+    CHUNKS_PATH, INDEX_DIR, IS_VLLM_CORPUS, MAX_TOKENS,
+    QDRANT_COLLECTION, QDRANT_HYBRID_COLLECTION, QDRANT_URL, SYSTEM,
+    answer_prompt,
 )
 
 Retriever = Callable[[str, int, bool, bool], List[MinimalSource]]
@@ -35,7 +36,7 @@ def banner(console: Console, method: str, reranker: bool, model: str) -> None:
     """Logo on the left, what is running on the right."""
     logo = LOGO.strip("\n").splitlines()
     info = [
-        "", "[bold]Ask the vLLM docs[/]",
+        "", f"[bold]Ask {'the vLLM' if IS_VLLM_CORPUS else 'your'} docs[/]",
         f"[dim]{method}{' · reranker' if reranker else ''} · {model}[/]",
         "", "[dim]/quit to exit[/]",
     ]
@@ -59,10 +60,11 @@ def index_ready(method: str) -> bool:
 def not_ready(console: Console, method: str) -> None:
     """Tell the presenter what to run before ``make demo``."""
     steps = [
-        ("make fetch-vllm", "download the vLLM docs"),
         (f"make index METHOD={method}", "build the search index"),
         (f"make demo METHOD={method}", ""),
     ]
+    if IS_VLLM_CORPUS:
+        steps.insert(0, ("make fetch-vllm", "download the vLLM docs"))
     if method != "bm25":
         steps.insert(0, ("make up", "start Qdrant"))
     body = f"No [bold]{method}[/] index found. Run first:\n\n" + "\n".join(
