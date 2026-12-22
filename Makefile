@@ -6,11 +6,18 @@ VLLM_VERSION = 0.10.1
 VLLM_DIR     = data/raw/vllm-$(VLLM_VERSION)
 RAW          = $(VLLM_DIR)
 MAX_CHUNK_SIZE  = 2000
+# Corpus description for the rewrite prompts ("vllm": evaluation prompts)
+CORPUS ?= $(if $(filter $(VLLM_DIR),$(RAW)),vllm)
+export CORPUS
+
+# Same defaults as rag/var.py, for fclean
+BM25_INDEX_DIR ?= data/processed/bm25_index/
+CHUNKS_DIR     ?= data/processed/chunks/
 
 QDRANT_STORAGE  = qdrant_storage/
 
-METHOD   = bm25
-LLM      = $(or $(LLM_BACKEND),vllm)
+METHOD   = hybrid
+LLM      = $(or $(LLM_BACKEND),ollama)
 RERANKER = False
 REWRITE  = False
 VERBOSE  = False
@@ -54,7 +61,7 @@ RED     = \033[0;31m
 BOLD    = \033[1m
 RESET   = \033[0m
 
-.PHONY: all help install lint fetch-vllm \
+.PHONY: all help install lint test fetch-vllm \
 	up down clean fclean re \
 	index retrieve answer demo check-q \
 	search-dataset answer-dataset evaluate
@@ -70,10 +77,10 @@ help:
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "up"       "Start the Qdrant container"
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "down"     "Stop the Qdrant container"
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "clean"    "down + remove venv and caches"
-	@printf "  $(CYAN)%-12s$(RESET) %s\n" "fclean"   "clean + delete Qdrant storage"
+	@printf "  $(CYAN)%-12s$(RESET) %s\n" "fclean"   "clean + delete Qdrant storage, BM25 index, chunks"
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "re"       "clean + up"
 	@printf "\n$(BOLD)Pipeline$(RESET)\n"
-	@printf "  $(CYAN)%-12s$(RESET) %s\n" "index"    "Index RAW with METHOD"
+	@printf "  $(CYAN)%-12s$(RESET) %s\n" "index"    "Start Qdrant + index RAW with METHOD"
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "retrieve" "Top-K chunks for Q=\"...\""
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "answer"   "LLM answer for Q=\"...\""
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "demo"     "Interactive question -> answer loop"
@@ -83,6 +90,7 @@ help:
 	@printf "  $(CYAN)%-16s$(RESET) %s\n" "evaluate"       "Recall@1/3/5/K of STUDENT_ANSWER_PATH vs DATASET_PATH"
 	@printf "\n$(BOLD)Lint$(RESET)\n"
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "lint"        "flake8 + mypy (standard rules)"
+	@printf "  $(CYAN)%-12s$(RESET) %s\n" "test"        "pytest, no server needed"
 	@printf "\n$(BOLD)Overridable variables$(RESET)\n"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "RAW"            "$(RAW)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "METHOD"         "$(METHOD)"
@@ -92,11 +100,12 @@ help:
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "REWRITE"        "$(REWRITE)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "KEEP"           "$(KEEP)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "MAX_CHUNK_SIZE" "$(MAX_CHUNK_SIZE)"
+	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "VERBOSE"        "$(VERBOSE) (True: debug logs + HTTP requests)"
 	@printf "\n$(BOLD)Example$(RESET)\n"
 	@printf "  make answer Q=\"what is BM25?\" K=5\n"
 
 install:
-	@uv sync
+	@uv sync --extra vllm
 
 # Evaluation corpus: the datasets reference files under data/raw/vllm-0.10.1/
 fetch-vllm:
@@ -134,47 +143,50 @@ clean: down
 fclean: clean
 	@rm -rf $(QDRANT_STORAGE)
 	@rm -rf ${CHUNKS_DIR}
-	@rm -rf ${INDEX_DIR}
-	@printf "$(GREEN)Qdrant storage $(QDRANT_STORAGE) removed.$(RESET)\n"
+	@rm -rf ${BM25_INDEX_DIR}
+	@printf "$(GREEN)Qdrant storage, BM25 index and chunks removed.$(RESET)\n"
 
 re: clean up
 
 check-q:
 	@test -n "$(Q)" || { printf "$(RED)Usage: make $(MAKECMDGOALS) Q=\"your question\"$(RESET)\n"; exit 1; }
 
-index:
+index: up
 	$(call require_urls,,embed)
-	@uv run $(PYTHON) -m src index $(RAW) --max-chunk-size $(MAX_CHUNK_SIZE) --method $(METHOD) --llm $(LLM)
+	@uv run $(PYTHON) -m rag index $(RAW) --max-chunk-size $(MAX_CHUNK_SIZE) --method $(METHOD) --llm $(LLM) --verbose $(VERBOSE)
 
 retrieve: check-q
 	$(call require_urls,,llm embed rerank)
-	@uv run $(PYTHON) -m src retrieve "$(Q)" -k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM)
+	@uv run $(PYTHON) -m rag retrieve "$(Q)" -k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
 
 answer: check-q
 	$(call require_urls,llm,embed rerank)
-	@uv run $(PYTHON) -m src answer "$(Q)" -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM)
+	@uv run $(PYTHON) -m rag answer "$(Q)" -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
 
 demo:
 	$(call require_urls,llm,embed rerank)
-	@uv run $(PYTHON) -m src demo -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
+	@uv run $(PYTHON) -m rag demo -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
 
 search-dataset:
 	$(call require,DATASET_PATH)
 	$(call require,SAVE_DIRECTORY)
 	$(call require_urls,,llm embed rerank)
-	@uv run $(PYTHON) -m src search_dataset $(DATASET_PATH) $(SAVE_DIRECTORY) --k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM)
+	@uv run $(PYTHON) -m rag search_dataset $(DATASET_PATH) $(SAVE_DIRECTORY) --k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
 
 answer-dataset:
 	$(call require,STUDENT_SEARCH_RESULTS_PATH)
 	$(call require,SAVE_DIRECTORY)
 	$(call require_urls,llm,)
-	@uv run $(PYTHON) -m src answer_dataset $(STUDENT_SEARCH_RESULTS_PATH) $(SAVE_DIRECTORY) --keep $(KEEP) --llm $(LLM)
+	@uv run $(PYTHON) -m rag answer_dataset $(STUDENT_SEARCH_RESULTS_PATH) $(SAVE_DIRECTORY) --keep $(KEEP) --llm $(LLM) --verbose $(VERBOSE)
 
 evaluate:
 	$(call require,STUDENT_ANSWER_PATH)
 	$(call require,DATASET_PATH)
-	@uv run $(PYTHON) -m src evaluate $(STUDENT_ANSWER_PATH) $(DATASET_PATH) --k $(K)
+	@uv run $(PYTHON) -m rag evaluate $(STUDENT_ANSWER_PATH) $(DATASET_PATH) --k $(K)
 
+
+test:
+	@uv run pytest tests
 
 lint:
 	@echo "$(GREEN)Running linters...$(RESET)"

@@ -1,7 +1,7 @@
 """Recall@k evaluation helpers for retrieved sources."""
 
 from typing import List
-from src.validators import MinimalSource, StudentSearchResults
+from rag.validators import MinimalSource, StudentSearchResults
 
 
 def found(

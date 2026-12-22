@@ -185,5 +185,4 @@ CLAUDE*
 .ollama.log
 
 # evaluation outputs
-tests/
 results/

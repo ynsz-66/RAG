@@ -1,21 +1,22 @@
 import fire  # type: ignore
 
 import time
-from src.openai_llm import get_llm
+from rag.openai_llm import get_llm
 import json
 import logging
 import os
+import sys
 from functools import partial
 from typing import List
 
-from src.retrievers import get_indexer, get_retriever
-from src.retrievers.bm25.retrieve import load_index, query_index
+from rag.retrievers import get_retriever, index
+from rag.retrievers.bm25.retrieve import load_index, query_index
 from rich.console import Console
 
-from src.demo import Retriever, index_ready, not_ready, run_demo
-from src.logger import setup_logging
-from src.var import MAX_TOKENS, SYSTEM, answer_prompt, llm_backend
-from src.validators import (
+from rag.demo import Retriever, index_ready, not_ready, run_demo
+from rag.logger import setup_logging
+from rag.var import MAX_TOKENS, SYSTEM, answer_prompt, llm_backend
+from rag.validators import (
     AnsweredQuestion,
     MinimalAnswer,
     MinimalSearchResults,
@@ -24,16 +25,16 @@ from src.validators import (
     StudentSearchResults,
     StudentSearchResultsAndAnswer,
 )
-from src.recall import recall_at
+from rag.recall import recall_at
 
-log = logging.getLogger("src")
+log = logging.getLogger("rag")
 
 
 class CLI:
     """Local RAG: index a corpus, retrieve sources, answer questions.
 
-    --method: bm25 (default) | embedding | hybrid
-    --llm: vllm (default, env LLM_BACKEND) | ollama — backend for the
+    --method: hybrid (default) | bm25 | embedding
+    --llm: ollama (default, env LLM_BACKEND) | vllm — backend for the
         rewrite/answer LLM, the embeddings and the reranker
     --verbose: show debug logs (rewrite, embedding, reranker, timings)
     """
@@ -48,17 +49,17 @@ class CLI:
         self,
         raw_path: str,
         max_chunk_size: int = 2000,
-        method: str = "bm25",
+        method: str = "hybrid",
     ) -> None:
         """Chunk and index a corpus."""
-        chunks = get_indexer(method)(raw_path, max_chunk_size)
+        chunks = index(raw_path, max_chunk_size, method)
         print(f"{len(chunks)} chunks indexed from {raw_path}")
 
     def retrieve(
         self,
         query: str,
         k: int = 10,
-        method: str = "bm25",
+        method: str = "hybrid",
         reranker: bool = False,
         rewrite: bool = False,
     ) -> None:
@@ -71,7 +72,7 @@ class CLI:
         self, query: str,
         k: int = 10,
         keep: int = 3,
-        method: str = "bm25",
+        method: str = "hybrid",
         reranker: bool = False,
         rewrite: bool = False,
     ) -> None:
@@ -79,7 +80,11 @@ class CLI:
         query = str(query)
         sources = get_retriever(method)(query, k, reranker, rewrite)[:keep]
         prompt = answer_prompt(query, [s.content for s in sources])
-        for delta in get_llm().chat_stream(SYSTEM, prompt, MAX_TOKENS):
+        llm = get_llm()
+        log.debug(f"answer: calling {llm.model} on {llm.host}, "
+                  f"{len(prompt)} chars prompt from "
+                  f"{[s.file_path for s in sources]}")
+        for delta in llm.chat_stream(SYSTEM, prompt, MAX_TOKENS):
             print(delta, end="", flush=True)
             time.sleep(0.01)
         print()
@@ -88,13 +93,14 @@ class CLI:
         self,
         k: int = 10,
         keep: int = 3,
-        method: str = "bm25",
+        method: str = "hybrid",
         reranker: bool = False,
         rewrite: bool = False,
     ) -> None:
         """Interactive question → answer loop (no chat history)."""
         if not index_ready(method):
-            return not_ready(Console(), method)
+            not_ready(Console(), method)
+            sys.exit(1)
         run_demo(loaded_retriever(method), method, k, keep, reranker, rewrite)
 
     def answer_dataset(
@@ -145,7 +151,7 @@ class CLI:
         dataset_path: str,
         save_directory: str,
         k: int = 10,
-        method: str = "bm25",
+        method: str = "hybrid",
         reranker: bool = False,
         rewrite: bool = False,
     ) -> None:
@@ -186,34 +192,24 @@ class CLI:
         student_answer_path: str, dataset_path: str, k: int = 10,
     ) -> None:
         """Compute Recall@1, @3, @5, @k against the ground truth."""
-
         try:
-            try:
-                with open(student_answer_path) as f:
-                    student = StudentSearchResults(**json.load(f))
-            except Exception as e:
-                print(f"[ERROR] Student data is not valid: {e}")
-                print()
-                return
-            with open(dataset_path) as f:
-                truth = RagDataset(**json.loads(f.read()))
-
-            gt: dict[str, List[MinimalSource]] = {
-                q.question_id: q.sources
-                for q in truth.rag_questions
-                if isinstance(q, AnsweredQuestion)
-            }
-
-            print(
-                f"Questions evaluated: {len(student.search_results)}"
-            )
-            for c in (1, 3, 5, k):
-                print(f"Recall@{c}: {recall_at(gt, student, c):.3f}")
-            print()
-
+            with open(student_answer_path) as f:
+                student = StudentSearchResults(**json.load(f))
         except Exception as e:
-            print(f"[ERROR] ({e.__class__.__name__}) {e}")
-            print()
+            raise ValueError(f"Student data is not valid: {e}") from e
+        with open(dataset_path) as f:
+            truth = RagDataset(**json.load(f))
+
+        gt: dict[str, List[MinimalSource]] = {
+            q.question_id: q.sources
+            for q in truth.rag_questions
+            if isinstance(q, AnsweredQuestion)
+        }
+
+        print(f"Questions evaluated: {len(student.search_results)}")
+        for c in (1, 3, 5, k):
+            print(f"Recall@{c}: {recall_at(gt, student, c):.3f}")
+        print()
 
 
 def loaded_retriever(method: str) -> Retriever:
@@ -241,5 +237,7 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt as e:
         print(f"Goodbye! (KeyboardInterrupt: {e})")
+        sys.exit(130)
     except Exception as e:
-        print(f"Error: {e}")
+        print(f"Error: ({e.__class__.__name__}) {e}", file=sys.stderr)
+        sys.exit(1)

@@ -1,17 +1,18 @@
 import logging
 import time
 from functools import lru_cache
-from typing import List
+from typing import Any, List
 
 import httpx
-from openai import OpenAI
 from qdrant_client import QdrantClient
+from qdrant_client.http.exceptions import ResponseHandlingException
 from qdrant_client.models import Distance, PointStruct, VectorParams
 from tqdm import tqdm  # type: ignore
 
-from src.chunking import create_chunk
-from src.validators import Chunk
-from src.var import (
+from rag.chunking import create_chunk
+from rag.openai_llm import load_openai
+from rag.validators import Chunk
+from rag.var import (
     EMBED_QUERY_INSTRUCT, OLLAMA_EMBED_MODEL, OLLAMA_EMBED_URL,
     QDRANT_COLLECTION, QDRANT_URL, VLLM_API_KEY, VLLM_EMBED_MODEL,
     VLLM_EMBED_URL, llm_backend, require_url,
@@ -23,9 +24,11 @@ log = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
-def embed_client() -> OpenAI:
-    return OpenAI(base_url=require_url("VLLM_EMBED_URL", VLLM_EMBED_URL),
-                  api_key=VLLM_API_KEY, timeout=300)
+def embed_client() -> Any:
+    return load_openai().OpenAI(
+        base_url=require_url("VLLM_EMBED_URL", VLLM_EMBED_URL),
+        api_key=VLLM_API_KEY, timeout=300,
+    )
 
 
 def embed_target() -> str:
@@ -60,12 +63,24 @@ def embed_query(query: str) -> List[float]:
     return embed([query])[0]
 
 
+def check_qdrant() -> None:
+    """Fail before the slow embedding step if Qdrant does not answer."""
+    try:
+        QdrantClient(url=QDRANT_URL).get_collections()
+    except ResponseHandlingException:
+        raise ConnectionError(
+            f"Qdrant unreachable at {QDRANT_URL}: run `make up` first"
+        ) from None
+    log.info(f"Qdrant is up at {QDRANT_URL}")
+
+
 def run_indexing(
     raw_path: str,
     max_chunk_size: int = 2000,
     collection: str = QDRANT_COLLECTION,
 ) -> List[Chunk]:
     start_time = time.time()
+    check_qdrant()
     log.info("Create chunks...")
     chunks = create_chunk(raw_path, max_chunk_size=max_chunk_size)
     if not chunks:

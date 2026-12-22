@@ -1,6 +1,6 @@
 from typing import List
 
-from src.validators import Chunk
+from rag.validators import Chunk
 
 
 def get_txt_chunks(

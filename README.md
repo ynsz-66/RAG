@@ -26,12 +26,12 @@ Requirements: Python ≥ 3.10, [`uv`](https://docs.astral.sh/uv/), [Docker](http
 
 ```bash
 git clone git@github.com:ynsz-66/RAG.git rag && cd rag
-make install       # uv sync
+make install       # uv sync --extra vllm
 cp .env.example .env
 make up            # Qdrant container (make down to stop it)
 ```
 
-### `LLM=ollama`
+### `LLM=ollama` *(default)*
 
 ```bash
 ollama serve
@@ -53,7 +53,7 @@ The models above are only defaults: set any model you have pulled in the variabl
 | `OLLAMA_EMBED_MODEL`     | `BGE-M3`                  | embedding model                 |
 | `LLAMACPP_RERANK_URL`    | *(required)*              | reranker: `llama-server --reranking` at this URL, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
 
-### `LLM=vllm` *(default)*
+### `LLM=vllm`
 
 One server per model, on any GPU machine; `vllm serve` downloads the model on first start:
 
@@ -96,6 +96,9 @@ EMBED_QUERY_INSTRUCT="Given a question about the vLLM codebase or docs, retrieve
 | `QDRANT_COLLECTION`        | `chunks`                | Collection of the `embedding` method                     |
 | `QDRANT_HYBRID_COLLECTION` | `chunks_hybrid`         | Collection of the `hybrid` method                        |
 | `RERANK_CANDIDATES`        | `50`                    | Candidates fetched before reranking                      |
+| `CORPUS`                   | *(empty)*               | What the files are about, for the `REWRITE=True` prompts (e.g. `my cooking recipes`); `vllm` = prompts tuned for the evaluation corpus, set by `make` when `RAW` is the vLLM corpus |
+| `BM25_INDEX_DIR`           | `data/processed/bm25_index/` | BM25 index, relative to the **current directory** |
+| `CHUNKS_DIR`               | `data/processed/chunks/` | Chunks of the `bm25` method, relative to the **current directory** |
 | `EMBED_QUERY_INSTRUCT`     | *(empty)*               | Query instruction for instruction-tuned embedders (e.g. Qwen3-Embedding) |
 
 The Qdrant dashboard is at <http://localhost:6333/dashboard> (data in `qdrant_storage/`, deleted by `make fclean`):
@@ -107,13 +110,13 @@ The Qdrant dashboard is at <http://localhost:6333/dashboard> (data in `qdrant_st
 ## Usage
 
 ```bash
-make index    [RAW=path/] [METHOD=bm25|embedding|hybrid] [LLM=vllm|ollama]                      # chunk + index a folder
+make index    [RAW=path/] [METHOD=hybrid|bm25|embedding] [LLM=ollama|vllm]                      # start Qdrant, chunk + index a folder
 make retrieve Q="your question" [K=10] [METHOD=...] [RERANKER=True] [REWRITE=True]             # print the top-K sources
 make answer   Q="your question" [K=10] [KEEP=3] [METHOD=...] [RERANKER=True] [REWRITE=True]    # answer from the top KEEP sources
 ```
 
 Index once (again after changing the corpus or the backend), then query as many times as you want.
-Each target wraps `uv run python -m src <index|retrieve|answer> ...`. Example:
+Each target wraps `uv run python -m rag <index|retrieve|answer> ...`. Example:
 
 ```bash
 make index    METHOD=hybrid
@@ -135,16 +138,43 @@ The evaluation datasets only match the vLLM corpus, so `evaluate` is meaningful 
 | Command            | Description                                              |
 |--------------------|----------------------------------------------------------|
 | `make help` / `make`        | List all targets and their variables                     |
-| `make install`     | Install dependencies (`uv sync`)                         |
+| `make install`     | Install dependencies (`uv sync --extra vllm`)            |
 | `make up` / `down` | Start / stop the Qdrant container                        |
-| `make index`       | Index `RAW` with `METHOD`                                |
+| `make index`       | Start Qdrant, index `RAW` with `METHOD`                  |
 | `make retrieve`    | Top-`K` chunks for `Q`                                   |
 | `make answer`      | LLM answer for `Q`                                       |
 | `make demo`        | Interactive question → answer loop (see [Demo](#demo))  |
 | `make lint`        | flake8 + mypy                                            |
+| `make test`        | pytest, no server needed                                 |
 | `make clean`       | Stop Qdrant, remove venv and caches                      |
 | `make fclean`      | `clean` + delete the Qdrant storage, BM25 index, chunks  |
 
+
+## Use it as a dependency
+
+In another [`uv`](https://docs.astral.sh/uv/concepts/projects/dependencies/) project, pin a version tag:
+
+```bash
+uv add git+https://github.com/ynsz-66/RAG --tag <tag>                # Ollama
+uv add git+https://github.com/ynsz-66/RAG --tag <tag> --extra vllm   # + vLLM (openai client)
+```
+
+```python
+import rag
+
+rag.setup_logging(loggers=("rag", "my_app"))   # optional: importing rag never configures logging
+rag.index("docs/", method="hybrid")
+for source in rag.retrieve("How do I reset my password?", k=5, method="hybrid"):
+    print(source.file_path, source.content)
+```
+
+- **Configuration**: the variables above, read once when `rag` is imported, from the environment first, then from the
+  `.env` found in the current directory or its parents. Set them before the import.
+- **Shared Qdrant**: indexing **deletes and rebuilds** its collection. Two projects on the same Qdrant must set different
+  `QDRANT_COLLECTION` / `QDRANT_HYBRID_COLLECTION`, or each erases the other's index.
+- **Files**: `BM25_INDEX_DIR` and `CHUNKS_DIR` are relative to the current directory: index and query from the same one,
+  or set absolute paths.
+- The CLI comes with it: `uv run python -m rag index docs/ --method bm25`.
 
 ## How it works
 
@@ -157,11 +187,11 @@ The evaluation datasets only match the vLLM corpus, so `evaluate` is meaningful 
  question ──▶ [rewrite] ──▶ same method ──▶ candidates ──▶ [rerank] ──▶ top-k chunks ──▶ LLM ──▶ answer
 ```
 
-- `bm25` *(default)*: ranks chunks by shared keywords, exact on names and flags (`--max-model-len`).
+- `bm25`: ranks chunks by shared keywords, exact on names and flags (`--max-model-len`).
 - `embedding`: ranks chunks by meaning, with BGE-M3 vectors stored in Qdrant.
-- `hybrid`: runs both searches in Qdrant and fuses the two rankings with RRF (Reciprocal Rank Fusion).
+- `hybrid` *(default)*: runs both searches in Qdrant and fuses the two rankings with RRF (Reciprocal Rank Fusion).
 - `RERANKER=True`: a cross-encoder (`bge-reranker-v2-m3`) re-scores `RERANK_CANDIDATES` candidates and keeps the top-k.
-- `REWRITE=True`: an LLM rewrites the question (keywords for BM25, a clear sentence for embeddings); the original is kept.
+- `REWRITE=True` *(experimental)*: an LLM rewrites the question (keywords for BM25, a clear sentence for embeddings); the original is kept.
 
 Files: `.md` (by headings), `.py` (by AST), `.pdf` (by page), `.txt` (by lines).
 The answer is written in the question's language, **only** from the sources.
@@ -216,7 +246,7 @@ The datasets in `datasets_public/` are used **only** for it: questions about
 
 ```bash
 make fetch-vllm        # the exact corpus the ground truth points to (data/raw/vllm-0.10.1/)
-make index             # RAW defaults to it
+make index             # RAW defaults to it; METHOD=bm25 needs no embedding server
 
 DS=datasets_public/public/AnsweredQuestions/dataset_docs_public.json
 make search-dataset DATASET_PATH=$DS SAVE_DIRECTORY=results/search                           # top-K sources per question
@@ -228,6 +258,18 @@ per configuration (outputs keep the input's file name). Only `AnsweredQuestions[
 A ground-truth source is **found** when a retrieved chunk of the same file overlaps at least 5 % of it;
 Recall@k is the share found in the top-k, averaged over the questions.
 `make answer-dataset STUDENT_SEARCH_RESULTS_PATH=... SAVE_DIRECTORY=...` can also add an LLM answer per question (not scored).
+
+Recall on the vLLM corpus (docs: 100 questions, code: 99):
+
+| Mode | docs @1 | docs @10 | code @1 | code @10 |
+|------|---------|----------|---------|----------|
+| BM25              | 0.58 | 0.87 | 0.38 | 0.64 |
+| Hybrid            | 0.63 | 0.91 | 0.47 | 0.82 |
+| Hybrid + reranker | **0.79** | 0.91 | **0.54** | **0.90** |
+
+Hybrid measured with `LLM=vllm`, `Qwen/Qwen3-Embedding-0.6B` and `BAAI/bge-reranker-v2-m3` (50 candidates); other models give other scores.
+
+`REWRITE=True` is **experimental** and does not work perfectly yet.
 
 ## Stack
 

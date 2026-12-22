@@ -6,10 +6,10 @@ from typing import List
 
 import bm25s  # type: ignore
 import bm25s.utils.corpus as saving_progress_bar  # type: ignore
-from src.chunking import create_chunk
-from src.validators import Chunk
+from rag.chunking import create_chunk
+from rag.validators import Chunk
 
-from src.var import (
+from rag.var import (
     CHUNKS_DIR, CHUNKS_PATH, INDEX_DIR, STEMMER, STOPWORDS_EN_FR
 )
 

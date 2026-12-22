@@ -3,9 +3,9 @@ from typing import List
 
 from qdrant_client import QdrantClient, models
 
-from src.retrievers.embedding.indexing import run_indexing as embed_index
-from src.validators import Chunk
-from src.var import (
+from rag.retrievers.embedding.indexing import run_indexing as embed_index
+from rag.validators import Chunk
+from rag.var import (
     QDRANT_HYBRID_COLLECTION, QDRANT_URL, STEMMER_LANG, STOPWORDS_EN_FR
 )
 

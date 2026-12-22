@@ -1,7 +1,7 @@
 import ast
 from typing import List, Optional
 
-from src.validators import Chunk
+from rag.validators import Chunk
 
 
 def make_header(

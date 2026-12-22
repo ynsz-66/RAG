@@ -3,8 +3,8 @@ from typing import Any, List
 
 import httpx
 
-from src.validators import MinimalSource
-from src.var import (
+from rag.validators import MinimalSource
+from rag.var import (
     LLAMACPP_RERANK_URL, RERANK_CANDIDATES, VLLM_API_KEY,
     VLLM_RERANK_MODEL, VLLM_RERANK_URL, llm_backend, require_url,
 )

@@ -1,7 +1,7 @@
 import os
 from typing import List, Union
 
-from src.validators import Chunk
+from rag.validators import Chunk
 
 from .md_chunks import get_md_chunks
 from .py_chunks import get_python_chunks
