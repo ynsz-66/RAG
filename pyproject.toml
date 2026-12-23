@@ -1,6 +1,10 @@
 [project]
 name = "RAG"
 version = "0.1.0"
+description = "Ask questions about your docs: BM25, vector or hybrid search, with optional reranking, served by vLLM or Ollama"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">= 3.10"
 dependencies = [
   "pydantic>=2",
@@ -15,6 +19,9 @@ dependencies = [
   "ollama>=0.6.3",
   "rich>=13.7",
 ]
+
+[project.urls]
+Repository = "https://github.com/ynsz-66/RAG"
 
 [project.optional-dependencies]
 vllm = ["openai>=3.51.0"]

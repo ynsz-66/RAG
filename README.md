@@ -17,6 +17,11 @@ served by vLLM or a local Ollama.**
 
 ---
 
+Two ways to use it:
+
+- **As a tool**: clone the repo and use the `make` commands, starting with [Setup](#setup).
+- **As a library**: add it to your own `uv` project, see [Use it as a dependency](#use-it-as-a-dependency).
+
 ## Setup
 
 ### Install
@@ -25,21 +30,28 @@ Requirements: Python ≥ 3.10, [`uv`](https://docs.astral.sh/uv/), [Docker](http
 (Qdrant, for `embedding` / `hybrid`), and a backend: [Ollama](https://ollama.com) or [vLLM](https://docs.vllm.ai).
 
 ```bash
-git clone git@github.com:ynsz-66/RAG.git rag && cd rag
+git clone https://github.com/ynsz-66/RAG.git rag && cd rag
 make install       # uv sync --extra vllm
 cp .env.example .env
 make up            # Qdrant container (make down to stop it)
 ```
 
+Then set the server URLs in `.env`: they are empty in `.env.example`. With Ollama on the same machine:
+
+```
+OLLAMA_LLM_URL=http://localhost:11434
+OLLAMA_EMBED_URL=http://localhost:11434
+```
+
 ### `LLM=ollama` *(default)*
 
 ```bash
-ollama serve
-ollama pull qwen3:8b         # chat model (answer, rewrite)
+ollama serve                 # in another terminal, unless Ollama already runs
+ollama pull qwen3:0.6b       # chat model (answer, rewrite)
 ollama pull bge-m3           # embedding model
 ```
 
-The reranker runs on a [llama.cpp](https://github.com/ggml-org/llama.cpp) server, whose URL you must set in `LLAMACPP_RERANK_URL`
+The reranker is optional (`RERANKER=True`). It runs on a [llama.cpp](https://github.com/ggml-org/llama.cpp) server, whose URL goes in `LLAMACPP_RERANK_URL`
 (e.g. `llama-server -hf gpustack/bge-reranker-v2-m3-GGUF:Q8_0 --reranking -ngl 99 -c 8192 -np 4 -b 2048 -ub 2048 --port 8002`).
 
 The models above are only defaults: set any model you have pulled in the variables below.
@@ -51,7 +63,7 @@ The models above are only defaults: set any model you have pulled in the variabl
 | `OLLAMA_REWRITE_MODEL`   | `OLLAMA_LLM_MODEL`        | chat model for the rewrite only |
 | `OLLAMA_EMBED_URL`       | *(required)*              | embeddings, **without** `/v1` (e.g. `http://localhost:11434`) |
 | `OLLAMA_EMBED_MODEL`     | `BGE-M3`                  | embedding model                 |
-| `LLAMACPP_RERANK_URL`    | *(required)*              | reranker: `llama-server --reranking` at this URL, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
+| `LLAMACPP_RERANK_URL`    | *(required with `RERANKER=True`)* | reranker: `llama-server --reranking` at this URL, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
 
 ### `LLM=vllm`
 
@@ -74,7 +86,7 @@ These models are only defaults: serve any model vLLM supports, then set the same
 | `VLLM_LLM_MODEL`    | `Qwen/Qwen3-8B-AWQ`        | chat model                  |
 | `VLLM_EMBED_URL`    | *(required)*               | embeddings, **with** `/v1` (e.g. `http://localhost:8001/v1`) |
 | `VLLM_EMBED_MODEL`  | `BAAI/bge-m3`              | embedding model             |
-| `VLLM_RERANK_URL`   | *(required)*               | reranker, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
+| `VLLM_RERANK_URL`   | *(required with `RERANKER=True`)* | reranker, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
 | `VLLM_RERANK_MODEL` | `BAAI/bge-reranker-v2-m3`  | reranker model              |
 
 The server URLs have no default: set them in `.env` (`make` and the CLI stop with an explicit message if one the command needs is missing). Use the machine's address instead of `localhost` if the servers run elsewhere, and always set `--api-key` if they are reachable from the internet.
@@ -91,6 +103,7 @@ EMBED_QUERY_INSTRUCT="Given a question about the vLLM codebase or docs, retrieve
 
 | Variable                   | Default                 | Description                                              |
 |----------------------------|-------------------------|----------------------------------------------------------|
+| `LLM_BACKEND`              | `ollama`                | Default backend, `ollama` or `vllm`; `LLM=` (make) and `--llm` (CLI) override it |
 | `BM25_STEMMER_LANG`        | `english`               | Majority language of the corpus (any Snowball language); re-index after changing it |
 | `QDRANT_URL`               | `http://localhost:6333` | Qdrant server                                            |
 | `QDRANT_COLLECTION`        | `chunks`                | Collection of the `embedding` method                     |
@@ -132,7 +145,6 @@ To try the RAG on your own documents, change that one line, e.g. `RAW = /path/to
 For a one-off run, pass it on the command line instead: `make index RAW=/path/to/my/docs`.
 The evaluation datasets only match the vLLM corpus, so `evaluate` is meaningful only with the default `RAW`.
 
-
 ### Make commands
 
 | Command            | Description                                              |
@@ -149,15 +161,28 @@ The evaluation datasets only match the vLLM corpus, so `evaluate` is meaningful 
 | `make clean`       | Stop Qdrant, remove venv and caches                      |
 | `make fclean`      | `clean` + delete the Qdrant storage, BM25 index, chunks  |
 
-
 ## Use it as a dependency
 
 In another [`uv`](https://docs.astral.sh/uv/concepts/projects/dependencies/) project, pin a version tag:
 
 ```bash
-uv add git+https://github.com/ynsz-66/RAG --tag <tag>                # Ollama
-uv add git+https://github.com/ynsz-66/RAG --tag <tag> --extra vllm   # + vLLM (openai client)
+uv add git+https://github.com/ynsz-66/RAG --tag v0.1.0                # Ollama
+uv add git+https://github.com/ynsz-66/RAG --tag v0.1.0 --extra vllm   # + vLLM (openai client)
 ```
+
+`hybrid` and `embedding` need a Qdrant server (`bm25` doesn't):
+
+```bash
+docker run -d -p 127.0.0.1:6333:6333 -v "$(pwd)/qdrant_storage:/qdrant/storage" qdrant/qdrant:v1.20.0
+```
+
+They also need an embedding server. Set it in your project's `.env`, here for Ollama (`ollama pull bge-m3`):
+
+```
+OLLAMA_EMBED_URL=http://localhost:11434
+```
+
+For vLLM, set `LLM_BACKEND=vllm` and the `VLLM_*` variables instead.
 
 ```python
 import rag
@@ -201,13 +226,15 @@ The answer is written in the question's language, **only** from the sources.
 `make demo` is an interactive question → answer loop for live presentations: ASCII banner,
 a spinner while searching, the answer streamed as Markdown, then the source files used.
 Each question is **independent**: no history is ever sent to the model, it is not a chatbot.
+
 ### Before the first demo
 
 Run these once, in order. Without an index, the demo stops and prints the missing steps.
 
 ```bash
 make install                      # dependencies
-ollama serve                      # in another terminal
+cp .env.example .env              # then set OLLAMA_LLM_URL and OLLAMA_EMBED_URL (see Install)
+ollama serve                      # in another terminal, unless Ollama already runs
 ollama pull qwen3:0.6b            # chat model
 ollama pull bge-m3                # embeddings (embedding / hybrid only)
 make up                           # Qdrant (embedding / hybrid only)
@@ -230,9 +257,10 @@ make demo METHOD=hybrid LLM=ollama [RERANKER=True] [REWRITE=True] [K=10] [KEEP=3
 | Symptom | Fix |
 |---------|-----|
 | `Not ready` panel at startup | No index for this `METHOD` (or Qdrant down): run the steps above |
-| Red `✗ ConnectError` after a question | Ollama isn't running: `ollama serve` |
-| Red error naming a model | Model not pulled: `ollama pull <model>` |
-| `No sources found` | Nothing matched: rephrase, or try `METHOD=hybrid` / `REWRITE=True` |
+| Red `✗ ConnectError` or `Ollama unreachable` after a question | Ollama isn't running: `ollama serve` |
+| Red error naming a model | Chat model not pulled: `ollama pull <model>` |
+| Red `404` error on `/api/embed` | Embedding model not pulled: `ollama pull bge-m3` |
+| `No sources found` | Nothing matched: rephrase, or try `METHOD=hybrid` |
 
 Use the **same `METHOD` and `LLM`** for `make index` and `make demo`, and re-run `make index` after
 switching backend: vectors from Ollama and vLLM aren't interchangeable.
@@ -242,7 +270,8 @@ switching backend: vectors from Ollama and vLLM aren't interchangeable.
 `evaluate` only measures **retrieval quality** (Recall@k of `retrieve`), not the answers.
 The datasets in `datasets_public/` are used **only** for it: questions about
 [vLLM](https://github.com/vllm-project/vllm) v0.10.1 (docs and code), each with its ground-truth sources
-(file path + character range). `AnsweredQuestions_edited/` holds the same questions reworded to be vague, to test `REWRITE=True`.
+(file path + character range). `AnsweredQuestions_edited/` holds the same questions reworded to be vague, to test `REWRITE=True`
+(docs: 100 questions, code: only 3).
 
 ```bash
 make fetch-vllm        # the exact corpus the ground truth points to (data/raw/vllm-0.10.1/)
@@ -274,7 +303,7 @@ Hybrid measured with `LLM=vllm`, `Qwen/Qwen3-Embedding-0.6B` and `BAAI/bge-reran
 ## Stack
 
 [`bm25s`](https://github.com/xhluca/bm25s) · [Qdrant](https://qdrant.tech) · [vLLM](https://docs.vllm.ai) (`openai` client) ·
-Ollama (`httpx`) · llama.cpp (`httpx`) · `pydantic` · `pypdf` · `fire` · `python-dotenv`
+Ollama (`ollama` client for chat, `httpx` for embeddings) · llama.cpp (`httpx`) · `pydantic` · `pypdf` · `fire` · `python-dotenv`
 
 ## License
 
