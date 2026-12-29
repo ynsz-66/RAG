@@ -12,7 +12,7 @@ class Chunk(BaseModel):
 
     file_path: str = Field(...)
     content: str = Field(...)
-    type: Literal[".py", ".md", ".pdf", ".txt", ".json"] = Field(...)
+    type: Literal[".py", ".md", ".pdf", ".txt"] = Field(...)
     first_character_index: int = Field(..., ge=0)
     last_character_index: int = Field(..., ge=0)
     char: int = 0

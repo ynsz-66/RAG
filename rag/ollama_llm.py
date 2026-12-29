@@ -21,22 +21,12 @@ class OllamaLLM:
         model: str | None = None,
         host: str | None = None,
         think: bool = False,
-        temperature: float | None = None,
-        repeat_penalty: float | None = None,
     ) -> None:
         self.host = (
             host or require_url("OLLAMA_LLM_URL", OLLAMA_LLM_URL, "")
         ).rstrip("/")
         self.model = model or OLLAMA_LLM_MODEL
         self.think = think
-        self.options: dict[str, Any] = {
-            key: value
-            for key, value in (
-                ("temperature", temperature),
-                ("repeat_penalty", repeat_penalty),
-            )
-            if value is not None
-        }
         self.client = ollama.Client(host=self.host, timeout=self.TIMEOUT)
 
     def request(
@@ -50,7 +40,7 @@ class OllamaLLM:
                 {"role": "user", "content": user},
             ],
             "think": self.think,
-            "options": {**self.options, "num_predict": max_new_tokens},
+            "options": {"num_predict": max_new_tokens},
         }
 
     def unreachable(self, exc: Exception) -> RuntimeError:

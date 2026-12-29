@@ -20,8 +20,8 @@ def load_openai() -> Any:
 class OpenLLM:
     """Chat client for an OpenAI-compatible server (vLLM, Ollama ``/v1``).
 
-    Same interface as ``OllamaLLM``: ``think`` and ``repeat_penalty`` are
-    sent through ``extra_body`` (vLLM extensions, ignored by OpenAI).
+    Same interface as ``OllamaLLM``: ``think`` is sent through
+    ``extra_body`` (vLLM extension, ignored by OpenAI).
     """
 
     TIMEOUT = 300.0
@@ -31,16 +31,12 @@ class OpenLLM:
         model: str | None = None,
         host: str | None = None,
         think: bool = False,
-        temperature: float | None = None,
-        repeat_penalty: float | None = None,
     ) -> None:
         self.host = (
             host or require_url("VLLM_LLM_URL", VLLM_LLM_URL)
         ).rstrip("/")
         self.model = model or VLLM_LLM_MODEL
         self.think = think
-        self.temperature = temperature
-        self.repeat_penalty = repeat_penalty
         self.openai = load_openai()
         self.client = self.openai.OpenAI(
             base_url=self.host, api_key=VLLM_API_KEY, timeout=self.TIMEOUT
@@ -49,23 +45,17 @@ class OpenLLM:
     def options(self, system: str, user: str, max_new_tokens: int
                 ) -> dict[str, Any]:
         """Build the chat.completions.create keyword arguments."""
-        extra: dict[str, Any] = {
-            "chat_template_kwargs": {"enable_thinking": self.think}
-        }
-        if self.repeat_penalty is not None:
-            extra["repetition_penalty"] = self.repeat_penalty
-        kwargs: dict[str, Any] = {
+        return {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
             "max_tokens": max_new_tokens,
-            "extra_body": extra,
+            "extra_body": {
+                "chat_template_kwargs": {"enable_thinking": self.think}
+            },
         }
-        if self.temperature is not None:
-            kwargs["temperature"] = self.temperature
-        return kwargs
 
     def unreachable(self, exc: Exception) -> RuntimeError:
         """Wrap a connection error into an actionable message."""
@@ -102,10 +92,8 @@ class OpenLLM:
             raise self.unreachable(exc) from exc
 
 
-def get_llm(
-    ollama_model: str | None = None, **options: Any
-) -> "OpenLLM | OllamaLLM":
+def get_llm() -> OpenLLM | OllamaLLM:
     """Chat client for the current backend (``--llm vllm|ollama``)."""
     if llm_backend() == "ollama":
-        return OllamaLLM(model=ollama_model, **options)
-    return OpenLLM(**options)
+        return OllamaLLM()
+    return OpenLLM()
