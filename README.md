@@ -213,13 +213,12 @@ Recall@k is the share found in the top-k, averaged over the questions.
 
 Recall on the vLLM corpus (docs: 100 questions, code: 99):
 
-| Mode | docs @1 | docs @10 | code @1 | code @10 |
-|------|---------|----------|---------|----------|
-| BM25              | 0.58 | 0.87 | 0.38 | 0.64 |
-| Hybrid            | 0.63 | 0.91 | 0.47 | 0.82 |
-| Hybrid + reranker | **0.79** | 0.91 | **0.54** | **0.90** |
+| Dataset | @1 | @3 | @5 | @10 |
+|---------|----|----|----|-----|
+| docs | 0.79 | 0.90 | 0.92 | 0.95 |
+| code | 0.51 | 0.83 | 0.88 | 0.93 |
 
-Hybrid measured with `LLM=vllm`, `Qwen/Qwen3-Embedding-0.6B` and `BAAI/bge-reranker-v2-m3` (50 candidates); other models give other scores.
+Measured with `METHOD=hybrid RERANKER=True LLM=ollama`: `bge-m3`, `bge-reranker-v2-m3` (int8), `RERANK_CANDIDATES=35`. Other models give other scores.
 
 `REWRITE=True` is **experimental** and does not work perfectly yet.
 
