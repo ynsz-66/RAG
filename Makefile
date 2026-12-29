@@ -145,8 +145,9 @@ re: clean up
 check-q:
 	@test -n "$(Q)" || { printf "$(RED)Usage: make $(MAKECMDGOALS) Q=\"your question\"$(RESET)\n"; exit 1; }
 
-index: up
+index:
 	$(call require_urls,,embed)
+	$(if $(filter bm25,$(METHOD)),,@docker compose up -d)
 	@uv run $(PYTHON) -m rag index $(RAW) --max-chunk-size $(MAX_CHUNK_SIZE) --method $(METHOD) --llm $(LLM) --verbose $(VERBOSE)
 
 retrieve: check-q

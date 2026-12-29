@@ -9,7 +9,7 @@ The project itself runs no model: it sends requests to servers that you start.
 | Chat model    | writes the answer | `make answer`, `make demo` |
 | Reranker      | re-scores the results                   | `RERANKER=True`                          |
 
-- **Smallest setup:** searching with `METHOD=bm25` needs no server at all. `make index` always starts Qdrant, so to index without Docker, run `uv run python -m rag index <folder> --method bm25`.
+- **Smallest setup:** `METHOD=bm25` needs no server at all, neither to index nor to search.
 - **Two backends:** `LLM=ollama` (default) is the simplest on one machine. `LLM=vllm` needs a GPU, with one server per model.
 
 # Install

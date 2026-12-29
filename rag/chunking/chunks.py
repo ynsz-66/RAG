@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import List, Union
 
@@ -9,6 +10,21 @@ from .pdf_chunks import get_pdf_chunks
 from .txt_chunks import get_txt_chunks
 
 EXTENSIONS = {".md", ".py", ".pdf", ".txt"}
+IGNORED_FOLDERS = {".git", ".venv", "venv", "node_modules", "__pycache__"}
+
+log = logging.getLogger(__name__)
+
+
+def read_text(file_path: str) -> str:
+    """Text of a UTF-8 file; unreadable characters become U+FFFD."""
+    try:
+        with open(file_path, encoding="utf-8") as f:
+            return f.read()
+    except UnicodeDecodeError:
+        log.warning(f"{file_path} is not UTF-8: unreadable characters "
+                    f"are replaced")
+        with open(file_path, encoding="utf-8", errors="replace") as f:
+            return f.read()
 
 
 def dispatch(
@@ -43,6 +59,8 @@ def create_chunk(
 ) -> List[Chunk]:
     """Walk ``what_to_read`` and return chunks of enabled file types,
     or stop if there are none."""
+    if os.path.isfile(what_to_read):
+        raise NotADirectoryError(f"Not a folder: {what_to_read}")
     if not os.path.isdir(what_to_read):
         raise FileNotFoundError(
             f"Folder not found: {what_to_read} "
@@ -50,7 +68,9 @@ def create_chunk(
         )
     chunks: List[Chunk] = []
 
-    for directory, _, files in os.walk(what_to_read):
+    for directory, folders, files in os.walk(what_to_read):
+        # in place: os.walk then skips them
+        folders[:] = [f for f in folders if f not in IGNORED_FOLDERS]
         for name in files:
             # normpath: "./data/raw" and "data/raw" must yield the same ids
             file_path = os.path.normpath(os.path.join(directory, name))
@@ -63,8 +83,7 @@ def create_chunk(
                 with open(file_path, "rb") as fb:
                     content = fb.read()
             else:
-                with open(file_path, "r") as ft:
-                    content = ft.read()
+                content = read_text(file_path)
 
             dispatch(
                 file_path, content, ext, max_chunk_size, chunks,

@@ -44,7 +44,7 @@ vLLM, the reranker and all the variables: **[docs/SETUP.md](docs/SETUP.md)**.
 ## Usage
 
 ```bash
-make index    [RAW=path/] [METHOD=hybrid|bm25|embedding] [LLM=ollama|vllm]                      # start Qdrant, chunk + index a folder
+make index    [RAW=path/] [METHOD=hybrid|bm25|embedding] [LLM=ollama|vllm]                      # start Qdrant (not for bm25), chunk + index a folder
 make retrieve Q="your question" [K=10] [METHOD=...] [RERANKER=True]             # print the top-K sources
 make answer   Q="your question" [K=10] [KEEP=3] [METHOD=...] [RERANKER=True]    # answer from the top KEEP sources
 ```
@@ -73,7 +73,7 @@ The evaluation datasets only match the vLLM corpus, so `evaluate` is meaningful 
 | `make help` / `make`        | List all targets and their variables                     |
 | `make install`     | Install dependencies (`uv sync --extra vllm`)            |
 | `make up` / `down` | Start / stop the Qdrant container                        |
-| `make index`       | Start Qdrant, index `RAW` with `METHOD`                  |
+| `make index`       | Index `RAW` with `METHOD` (starts Qdrant unless `bm25`)  |
 | `make retrieve`    | Top-`K` chunks for `Q`                                   |
 | `make answer`      | LLM answer for `Q`                                       |
 | `make demo`        | Interactive question → answer loop (see [Demo](#demo))  |
@@ -197,7 +197,7 @@ The datasets in `datasets_public/` are used **only** for it: questions about
 
 ```bash
 make fetch-vllm        # the exact corpus the ground truth points to (data/raw/vllm-0.10.1/)
-make index             # RAW defaults to it; METHOD=bm25 needs no embedding server
+make index             # RAW defaults to it; METHOD=bm25 needs no server
 
 DS=datasets_public/public/AnsweredQuestions/dataset_docs_public.json
 make search-dataset DATASET_PATH=$DS SAVE_DIRECTORY=results/search                           # top-K sources per question

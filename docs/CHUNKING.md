@@ -15,6 +15,8 @@ So a good chunk makes sense on its own: the LLM sees that piece, not the rest of
 
 `create_chunk` walks the data folder and picks a method from the file extension. Other extensions are ignored.
 
+- **Ignored folders:** `.git`, `.venv`, `venv`, `node_modules` and `__pycache__`, at any depth.
+- **Encoding:** text files are read as UTF-8. In other encodings, unreadable characters are replaced and a warning names the file.
 - **Size limit:** 2000 characters per chunk by default (`max_chunk_size`).
 - **No overlap:** two neighbouring chunks never share text.
 - **Position:** each chunk stores where it starts and ends in the file, so an answer can point back to its source.

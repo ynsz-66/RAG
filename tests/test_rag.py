@@ -146,6 +146,28 @@ def test_invalid_python_is_still_indexed(tmp_path: Path, text: str) -> None:
     assert [c.content for c in chunks] == ["# File: a.py\n\n" + text]
 
 
+def test_non_utf8_file_does_not_stop_indexing(
+    host: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (host / "docs" / "latin.txt").write_bytes("un café noir".encode("latin-1"))
+    chunks = create_chunk(str(host / "docs"))
+    texts = {Path(c.file_path).name: c.content for c in chunks}
+    assert texts["latin.txt"] == "un caf\ufffd noir"
+    assert set(texts) == {"cats.md", "engine.py", "notes.txt", "latin.txt"}
+    assert [r.message.split(" is not")[0] for r in caplog.records] == [
+        str(host / "docs" / "latin.txt")
+    ]
+
+
+def test_dependency_folders_are_ignored(host: Path) -> None:
+    for folder in (".git", ".venv/lib", "sub/node_modules", ".github"):
+        (host / "docs" / folder).mkdir(parents=True)
+        (host / "docs" / folder / "a.md").write_text("# A\n")
+    found = {Path(c.file_path).relative_to(host / "docs").as_posix()
+             for c in create_chunk(str(host / "docs"))}
+    assert found == {"cats.md", "engine.py", "notes.txt", ".github/a.md"}
+
+
 def test_recall() -> None:
     def source(path: str, start: int, end: int) -> MinimalSource:
         return MinimalSource(file_path=path, first_character_index=start,
@@ -177,6 +199,7 @@ def test_bm25_end_to_end(host: Path) -> None:
 @pytest.mark.parametrize("folder, message", [
     ("missing", "Folder not found: missing"),
     ("empty", "Nothing to index in empty"),
+    ("docs/cats.md", "Not a folder: docs/cats.md"),
 ])
 def test_index_without_content_keeps_the_old_index(
     host: Path, folder: str, message: str
