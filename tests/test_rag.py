@@ -183,28 +183,14 @@ def test_import_has_no_side_effect(host: Path) -> None:
 
 
 def test_host_env_file_and_priority(host: Path) -> None:
-    (host / ".env").write_text("QDRANT_COLLECTION=host\nCORPUS=file\n")
+    (host / ".env").write_text(
+        "QDRANT_COLLECTION=host\nQDRANT_HYBRID_COLLECTION=file\n"
+    )
     result = run(host, "-c", (
         "from rag import var\n"
-        "print(var.QDRANT_COLLECTION, var.CORPUS)"
-    ), CORPUS="exported")
+        "print(var.QDRANT_COLLECTION, var.QDRANT_HYBRID_COLLECTION)"
+    ), QDRANT_HYBRID_COLLECTION="exported")
     assert result.stdout.split() == ["host", "exported"], result.stderr
-
-
-@pytest.mark.parametrize("corpus, expected", [
-    ("", "a user question into"),
-    ("my recipes", "a user question about my recipes into"),
-    ("vllm", "a user question about vLLM (an LLM inference engine)"),
-])
-def test_rewrite_prompt_follows_corpus(
-    host: Path, corpus: str, expected: str
-) -> None:
-    result = run(
-        host, "-c", "from rag import var; print(var.REWRITE_KEYWORDS_SYSTEM)",
-        CORPUS=corpus,
-    )
-    assert expected in result.stdout, result.stderr
-    assert ("vLLM" in result.stdout) == (corpus == "vllm")
 
 
 @pytest.mark.parametrize("args", [

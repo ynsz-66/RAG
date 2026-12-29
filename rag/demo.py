@@ -14,12 +14,12 @@ from rich.text import Text
 from rag.openai_llm import get_llm
 from rag.validators import MinimalSource
 from rag.var import (
-    CHUNKS_PATH, INDEX_DIR, IS_VLLM_CORPUS, MAX_TOKENS,
+    CHUNKS_PATH, INDEX_DIR, MAX_TOKENS,
     QDRANT_COLLECTION, QDRANT_HYBRID_COLLECTION, QDRANT_URL, SYSTEM,
     answer_prompt,
 )
 
-Retriever = Callable[[str, int, bool, bool], List[MinimalSource]]
+Retriever = Callable[[str, int, bool], List[MinimalSource]]
 
 LOGO = r"""
  ____      _      ____
@@ -36,7 +36,7 @@ def banner(console: Console, method: str, reranker: bool, model: str) -> None:
     """Logo on the left, what is running on the right."""
     logo = LOGO.strip("\n").splitlines()
     info = [
-        "", f"[bold]Ask {'the vLLM' if IS_VLLM_CORPUS else 'your'} docs[/]",
+        "", "[bold]Ask your docs[/]",
         f"[dim]{method}{' · reranker' if reranker else ''} · {model}[/]",
         "", "[dim]/quit to exit[/]",
     ]
@@ -63,8 +63,6 @@ def not_ready(console: Console, method: str) -> None:
         (f"make index METHOD={method}", "build the search index"),
         (f"make demo METHOD={method}", ""),
     ]
-    if IS_VLLM_CORPUS:
-        steps.insert(0, ("make fetch-vllm", "download the vLLM docs"))
     if method != "bm25":
         steps.insert(0, ("make up", "start Qdrant"))
     body = f"No [bold]{method}[/] index found. Run first:\n\n" + "\n".join(
@@ -89,11 +87,11 @@ def sources_line(sources: List[MinimalSource]) -> Text:
 
 def ask(
     console: Console, retrieve: Retriever, query: str,
-    k: int, keep: int, reranker: bool, rewrite: bool,
+    k: int, keep: int, reranker: bool,
 ) -> None:
     """One stateless question: retrieve, stream the answer, list sources."""
     with console.status("[cyan]Searching the documentation…"):
-        sources = retrieve(query, k, reranker, rewrite)[:keep]
+        sources = retrieve(query, k, reranker)[:keep]
     prompt = answer_prompt(query, [s.content for s in sources])
     answer = ""
     panel = Panel("", title="Answer", title_align="left",
@@ -110,7 +108,7 @@ def ask(
 
 def run_demo(
     retrieve: Retriever, method: str, k: int, keep: int,
-    reranker: bool, rewrite: bool,
+    reranker: bool,
 ) -> None:
     """Question → answer loop. No history is ever sent to the model."""
     console = Console()
@@ -125,7 +123,7 @@ def run_demo(
         if not query:
             continue
         try:
-            ask(console, retrieve, query, k, keep, reranker, rewrite)
+            ask(console, retrieve, query, k, keep, reranker)
         except KeyboardInterrupt:
             console.print("[yellow]Interrupted.[/]")
         except Exception as e:

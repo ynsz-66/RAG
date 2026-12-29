@@ -35,8 +35,8 @@ class CLI:
 
     --method: hybrid (default) | bm25 | embedding
     --llm: ollama (default, env LLM_BACKEND) | vllm — backend for the
-        rewrite/answer LLM, the embeddings and the reranker
-    --verbose: show debug logs (rewrite, embedding, reranker, timings)
+        answer LLM, the embeddings and the reranker
+    --verbose: show debug logs (embedding, reranker, timings)
     """
 
     def __init__(self, llm: str | None = None, verbose: bool = False) -> None:
@@ -61,10 +61,9 @@ class CLI:
         k: int = 10,
         method: str = "hybrid",
         reranker: bool = False,
-        rewrite: bool = False,
     ) -> None:
         """Print the top-k sources for a query."""
-        sources = get_retriever(method)(str(query), k, reranker, rewrite)
+        sources = get_retriever(method)(str(query), k, reranker)
         for i, source in enumerate(sources, 1):
             print(f"--- [{i}] {source.file_path}\n{source.content}\n")
 
@@ -74,11 +73,10 @@ class CLI:
         keep: int = 3,
         method: str = "hybrid",
         reranker: bool = False,
-        rewrite: bool = False,
     ) -> None:
         """Stream an LLM answer from the top sources."""
         query = str(query)
-        sources = get_retriever(method)(query, k, reranker, rewrite)[:keep]
+        sources = get_retriever(method)(query, k, reranker)[:keep]
         prompt = answer_prompt(query, [s.content for s in sources])
         llm = get_llm()
         log.debug(f"answer: calling {llm.model} on {llm.host}, "
@@ -95,13 +93,12 @@ class CLI:
         keep: int = 3,
         method: str = "hybrid",
         reranker: bool = False,
-        rewrite: bool = False,
     ) -> None:
         """Interactive question → answer loop (no chat history)."""
         if not index_ready(method):
             not_ready(Console(), method)
             sys.exit(1)
-        run_demo(loaded_retriever(method), method, k, keep, reranker, rewrite)
+        run_demo(loaded_retriever(method), method, k, keep, reranker)
 
     def answer_dataset(
         self,
@@ -153,7 +150,6 @@ class CLI:
         k: int = 10,
         method: str = "hybrid",
         reranker: bool = False,
-        rewrite: bool = False,
     ) -> None:
         """Batch-search a dataset of questions.
 
@@ -163,8 +159,6 @@ class CLI:
             k: Number of results to retrieve per question.
             method: Retrieval method (bm25 | embedding | hybrid).
             reranker: Rerank candidates with the cross-encoder.
-            rewrite: Rewrite each question per engine (BM25 keywords,
-                dense reformulation); rerank keeps the original.
         """
         with open(dataset_path) as f:
             dataset = RagDataset(**json.load(f))
@@ -176,7 +170,7 @@ class CLI:
             results.append(MinimalSearchResults(
                 question_id=q.question_id,
                 question_str=q.question,
-                retrieved_sources=retrieve(q.question, k, reranker, rewrite),
+                retrieved_sources=retrieve(q.question, k, reranker),
             ))
             print("-----------")
         save_json(

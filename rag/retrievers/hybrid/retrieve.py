@@ -8,8 +8,6 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from rag.retrievers.embedding.indexing import embed_query, embed_target
 from rag.retrievers.hybrid.indexing import TEXT_FIELD
 from rag.retrievers.rerank import rerank
-from rag.retrievers.rewrite import keywords_query
-from rag.retrievers.rewrite import reformulated_query
 from rag.validators import MinimalSource
 from rag.var import (
     QDRANT_HYBRID_COLLECTION, QDRANT_URL,
@@ -22,7 +20,7 @@ log = logging.getLogger(__name__)
 
 
 def retrieve(
-    query: str, k: int = 10, reranker: bool = False, rewrite: bool = False
+    query: str, k: int = 10, reranker: bool = False
 ) -> List[MinimalSource]:
     """Fuse dense and BM25 with RRF, return top-``k``, reranked if asked."""
     start_time = time.time()
@@ -38,16 +36,9 @@ def retrieve(
             "Qdrant hybrid collection not found: index the corpus first"
         )
 
-    dense_query, text_query = query, query
-    if rewrite:
-        dense_query = reformulated_query(query)
-        text_query = keywords_query(query)
-        log.debug(f"rewrite (dense): {dense_query}")
-        log.debug(f"rewrite (bm25): {text_query}")
-
     candidates = max(k, RERANK_CANDIDATES) if reranker else k
     log.debug(f"embedding: calling {embed_target()}")
-    vector = embed_query(dense_query)
+    vector = embed_query(query)
     log.debug(f"qdrant: hybrid search (dense + BM25, RRF) on {QDRANT_URL} "
               f"(collection {QDRANT_HYBRID_COLLECTION}, limit {candidates})")
     hits = client.query_points(
@@ -58,7 +49,7 @@ def retrieve(
                 limit=max(candidates, PREFETCH_LIMIT),
             ),
             models.Prefetch(
-                query=models.TextQuery(text=text_query),
+                query=models.TextQuery(text=query),
                 using=TEXT_FIELD,
                 limit=max(candidates, PREFETCH_LIMIT),
             ),

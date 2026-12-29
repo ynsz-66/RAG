@@ -6,9 +6,6 @@ VLLM_VERSION = 0.10.1
 VLLM_DIR     = data/raw/vllm-$(VLLM_VERSION)
 RAW          = $(VLLM_DIR)
 MAX_CHUNK_SIZE  = 2000
-# Corpus description for the rewrite prompts ("vllm": evaluation prompts)
-CORPUS ?= $(if $(filter $(VLLM_DIR),$(RAW)),vllm)
-export CORPUS
 
 # Same defaults as rag/var.py, for fclean
 BM25_INDEX_DIR ?= data/processed/bm25_index/
@@ -19,7 +16,6 @@ QDRANT_STORAGE  = qdrant_storage/
 METHOD   = hybrid
 LLM      = $(or $(LLM_BACKEND),ollama)
 RERANKER = False
-REWRITE  = False
 VERBOSE  = False
 K        = 10
 KEEP     = 3
@@ -36,7 +32,7 @@ endef
 
 # Server URLs have no default (see .env): check the ones a target will call.
 # $(1): parts the target always uses; $(2): parts it uses only when
-# REWRITE (llm), METHOD=embedding|hybrid (embed) or RERANKER (rerank) ask.
+# METHOD=embedding|hybrid (embed) or RERANKER (rerank) ask.
 ON = $(filter True true 1,$(1))
 URL_vllm_llm      = VLLM_LLM_URL
 URL_vllm_embed    = VLLM_EMBED_URL
@@ -44,8 +40,7 @@ URL_vllm_rerank   = VLLM_RERANK_URL
 URL_ollama_llm    = OLLAMA_LLM_URL
 URL_ollama_embed  = OLLAMA_EMBED_URL
 URL_ollama_rerank = LLAMACPP_RERANK_URL
-parts = $(1) $(filter $(2),$(if $(call ON,$(REWRITE)),llm) \
-	$(if $(filter embedding hybrid,$(METHOD)),embed) \
+parts = $(1) $(filter $(2),$(if $(filter embedding hybrid,$(METHOD)),embed) \
 	$(if $(call ON,$(RERANKER)),rerank))
 missing_urls = $(strip $(foreach v,$(sort $(foreach p,$(call parts,$(1),$(2)),\
 	$(URL_$(LLM)_$(p)))),$(if $($(v)),,$(v))))
@@ -97,7 +92,6 @@ help:
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "LLM"            "$(LLM) (vllm | ollama)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "K"              "$(K)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "RERANKER"       "$(RERANKER)"
-	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "REWRITE"        "$(REWRITE)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "KEEP"           "$(KEEP)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "MAX_CHUNK_SIZE" "$(MAX_CHUNK_SIZE)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "VERBOSE"        "$(VERBOSE) (True: debug logs + HTTP requests)"
@@ -157,21 +151,21 @@ index: up
 
 retrieve: check-q
 	$(call require_urls,,llm embed rerank)
-	@uv run $(PYTHON) -m rag retrieve "$(Q)" -k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
+	@uv run $(PYTHON) -m rag retrieve "$(Q)" -k $(K) --method $(METHOD) --reranker $(RERANKER) --llm $(LLM) --verbose $(VERBOSE)
 
 answer: check-q
 	$(call require_urls,llm,embed rerank)
-	@uv run $(PYTHON) -m rag answer "$(Q)" -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
+	@uv run $(PYTHON) -m rag answer "$(Q)" -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --llm $(LLM) --verbose $(VERBOSE)
 
 demo:
 	$(call require_urls,llm,embed rerank)
-	@uv run $(PYTHON) -m rag demo -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
+	@uv run $(PYTHON) -m rag demo -k $(K) --keep $(KEEP) --method $(METHOD) --reranker $(RERANKER) --llm $(LLM) --verbose $(VERBOSE)
 
 search-dataset:
 	$(call require,DATASET_PATH)
 	$(call require,SAVE_DIRECTORY)
 	$(call require_urls,,llm embed rerank)
-	@uv run $(PYTHON) -m rag search_dataset $(DATASET_PATH) $(SAVE_DIRECTORY) --k $(K) --method $(METHOD) --reranker $(RERANKER) --rewrite $(REWRITE) --llm $(LLM) --verbose $(VERBOSE)
+	@uv run $(PYTHON) -m rag search_dataset $(DATASET_PATH) $(SAVE_DIRECTORY) --k $(K) --method $(METHOD) --reranker $(RERANKER) --llm $(LLM) --verbose $(VERBOSE)
 
 answer-dataset:
 	$(call require,STUDENT_SEARCH_RESULTS_PATH)

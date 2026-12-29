@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 METHODS_NAME = ("bm25", "embedding", "hybrid")
 
 Indexer = Callable[[str, int], List[Chunk]]
-Retriever = Callable[[str, int, bool, bool], List[MinimalSource]]
+Retriever = Callable[[str, int, bool], List[MinimalSource]]
 
 METHODS: Dict[int, Tuple[Indexer, Retriever]] = {
     1: (bm25_index, bm25_retrieve),
@@ -63,7 +63,6 @@ def retrieve(
     k: int = 10,
     method: str = "hybrid",
     reranker: bool = False,
-    rewrite: bool = False,
 ) -> List[MinimalSource]:
     """Top-``k`` sources for ``query`` from the index of ``method``."""
-    return get_retriever(method)(query, k, reranker, rewrite)
+    return get_retriever(method)(query, k, reranker)

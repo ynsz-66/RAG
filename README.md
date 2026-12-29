@@ -4,7 +4,7 @@
 
 <img src="assets/demo_motion.gif" alt="RAG motion design" width="800">
 
-**BM25, vector or hybrid search over your files, with optional query rewrite and reranking,
+**BM25, vector or hybrid search over your files, with optional reranking,
 served by vLLM or a local Ollama.**
 
 ![Python](https://img.shields.io/badge/python-≥3.10-3776AB?logo=python&logoColor=white)
@@ -45,8 +45,8 @@ vLLM, the reranker and all the variables: **[docs/SETUP.md](docs/SETUP.md)**.
 
 ```bash
 make index    [RAW=path/] [METHOD=hybrid|bm25|embedding] [LLM=ollama|vllm]                      # start Qdrant, chunk + index a folder
-make retrieve Q="your question" [K=10] [METHOD=...] [RERANKER=True] [REWRITE=True]             # print the top-K sources
-make answer   Q="your question" [K=10] [KEEP=3] [METHOD=...] [RERANKER=True] [REWRITE=True]    # answer from the top KEEP sources
+make retrieve Q="your question" [K=10] [METHOD=...] [RERANKER=True]             # print the top-K sources
+make answer   Q="your question" [K=10] [KEEP=3] [METHOD=...] [RERANKER=True]    # answer from the top KEEP sources
 ```
 
 Index once (again after changing the corpus or the backend), then query as many times as you want.
@@ -130,14 +130,13 @@ for source in rag.retrieve("How do I reset my password?", k=5, method="hybrid"):
                                     ├─ embedding ─▶ embeddings ──▶ Qdrant
                                     └─ hybrid ────▶ embeddings + BM25 text index ──▶ Qdrant
 
- question ──▶ [rewrite] ──▶ same method ──▶ candidates ──▶ [rerank] ──▶ top-k chunks ──▶ LLM ──▶ answer
+ question ──▶ same method ──▶ candidates ──▶ [rerank] ──▶ top-k chunks ──▶ LLM ──▶ answer
 ```
 
 - `bm25`: ranks chunks by shared keywords, exact on names and flags (`--max-model-len`).
 - `embedding`: ranks chunks by meaning, with BGE-M3 vectors stored in Qdrant.
 - `hybrid` *(default)*: runs both searches in Qdrant and fuses the two rankings with RRF (Reciprocal Rank Fusion).
 - `RERANKER=True`: a cross-encoder (`bge-reranker-v2-m3`) re-scores `RERANK_CANDIDATES` candidates and keeps the top-k.
-- `REWRITE=True` *(experimental)*: an LLM rewrites the question (keywords for BM25, a clear sentence for embeddings); the original is kept.
 
 Each step in detail: [chunking](docs/CHUNKING.md) · [retrieval](docs/RETRIEVE.md) · [answer](docs/ANSWER.md) · [evaluation](docs/EVALUATION.md).
 
@@ -168,12 +167,12 @@ make index METHOD=hybrid LLM=ollama
 ### Run it
 
 ```bash
-make demo METHOD=hybrid LLM=ollama [RERANKER=True] [REWRITE=True] [K=10] [KEEP=3] [VERBOSE=True]
+make demo METHOD=hybrid LLM=ollama [RERANKER=True] [K=10] [KEEP=3] [VERBOSE=True]
 ```
 
 - Type a question and press Enter. `↑` / `↓` recall previous questions, `←` / `→` edit the line.
 - `Ctrl+C` stops the current answer; `/quit`, `exit` or `Ctrl+D` leaves.
-- `VERBOSE=True` shows the debug logs (rewrite, retrieval timings); keep it off in front of an audience.
+- `VERBOSE=True` shows the debug logs (retrieval timings); keep it off in front of an audience.
 
 ### Avoiding errors
 
@@ -193,7 +192,7 @@ switching backend: vectors from Ollama and vLLM aren't interchangeable.
 `evaluate` only measures **retrieval quality** (Recall@k of `retrieve`), not the answers.
 The datasets in `datasets_public/` are used **only** for it: questions about
 [vLLM](https://github.com/vllm-project/vllm) v0.10.1 (docs and code), each with its ground-truth sources
-(file path + character range). `AnsweredQuestions_edited/` holds the same questions reworded to be vague, to test `REWRITE=True`
+(file path + character range). `AnsweredQuestions_edited/` holds the same questions reworded to be vague
 (docs: 100 questions, code: only 3).
 
 ```bash
@@ -205,7 +204,7 @@ make search-dataset DATASET_PATH=$DS SAVE_DIRECTORY=results/search              
 make evaluate STUDENT_ANSWER_PATH=results/search/dataset_docs_public.json DATASET_PATH=$DS   # Recall@1/3/5/K
 ```
 
-`search-dataset` accepts the same `METHOD`, `LLM`, `K`, `RERANKER`, `REWRITE` as `retrieve`; use one `SAVE_DIRECTORY`
+`search-dataset` accepts the same `METHOD`, `LLM`, `K`, `RERANKER` as `retrieve`; use one `SAVE_DIRECTORY`
 per configuration (outputs keep the input's file name). Only `AnsweredQuestions[_edited]/` work with `evaluate`.
 A ground-truth source is **found** when a retrieved chunk of the same file overlaps at least 5 % of it;
 Recall@k is the share found in the top-k, averaged over the questions.
@@ -219,8 +218,6 @@ Recall on the vLLM corpus (docs: 100 questions, code: 99):
 | code | 0.51 | 0.83 | 0.88 | 0.93 |
 
 Measured with `METHOD=hybrid RERANKER=True LLM=ollama`: `bge-m3`, `bge-reranker-v2-m3` (int8), `RERANK_CANDIDATES=35`. Other models give other scores.
-
-`REWRITE=True` is **experimental** and does not work perfectly yet.
 
 ## Stack
 

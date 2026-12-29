@@ -7,7 +7,6 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 
 from rag.retrievers.embedding.indexing import embed_query, embed_target
 from rag.retrievers.rerank import rerank
-from rag.retrievers.rewrite import reformulated_query
 from rag.validators import MinimalSource
 from rag.var import (
     QDRANT_COLLECTION, QDRANT_URL, RERANK_CANDIDATES
@@ -17,7 +16,7 @@ log = logging.getLogger(__name__)
 
 
 def retrieve(
-    query: str, k: int = 10, reranker: bool = False, rewrite: bool = False
+    query: str, k: int = 10, reranker: bool = False
 ) -> List[MinimalSource]:
     """Embed ``query``, return the top-``k`` chunks, reranked if asked."""
     start_time = time.time()
@@ -33,13 +32,8 @@ def retrieve(
             "Qdrant collection not found: index the corpus first"
         )
 
-    search_query = query
-    if rewrite:
-        search_query = reformulated_query(query)
-        log.debug(f"rewrite (dense): {search_query}")
-
     log.debug(f"embedding: calling {embed_target()}")
-    vector = embed_query(search_query)
+    vector = embed_query(query)
     limit = max(k, RERANK_CANDIDATES) if reranker else k
     log.debug(f"qdrant: semantic search on {QDRANT_URL} "
               f"(collection {QDRANT_COLLECTION}, limit {limit})")

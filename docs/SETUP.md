@@ -6,7 +6,7 @@ The project itself runs no model: it sends requests to servers that you start.
 |---------------|-----------------------------------------|------------------------------------------|
 | Qdrant        | stores and searches the vectors         | `METHOD=embedding` or `hybrid` (default) |
 | Embeddings    | turns text into vectors                 | `METHOD=embedding` or `hybrid` (default) |
-| Chat model    | writes the answer, rewrites the question | `make answer`, `make demo`, `REWRITE=True` |
+| Chat model    | writes the answer | `make answer`, `make demo` |
 | Reranker      | re-scores the results                   | `RERANKER=True`                          |
 
 - **Smallest setup:** searching with `METHOD=bm25` needs no server at all. `make index` always starts Qdrant, so to index without Docker, run `uv run python -m rag index <folder> --method bm25`.
@@ -35,7 +35,7 @@ OLLAMA_EMBED_URL=http://localhost:11434
 
 ```bash
 ollama serve                 # in another terminal, unless Ollama already runs
-ollama pull qwen3:0.6b       # chat model (answer, rewrite)
+ollama pull qwen3:0.6b       # chat model (answer)
 ollama pull bge-m3           # embedding model
 ```
 
@@ -46,9 +46,8 @@ The models above are only defaults: set any model you have pulled in the variabl
 
 | Variable                 | Default                   | Used for                        |
 |--------------------------|---------------------------|---------------------------------|
-| `OLLAMA_LLM_URL`         | *(required)*              | chat (answer, rewrite), **without** `/v1` (e.g. `http://localhost:11434`) |
+| `OLLAMA_LLM_URL`         | *(required)*              | chat (answer), **without** `/v1` (e.g. `http://localhost:11434`) |
 | `OLLAMA_LLM_MODEL`       | `qwen3:0.6b`              | chat model                      |
-| `OLLAMA_REWRITE_MODEL`   | `OLLAMA_LLM_MODEL`        | chat model for the rewrite only |
 | `OLLAMA_EMBED_URL`       | *(required)*              | embeddings, **without** `/v1` (e.g. `http://localhost:11434`) |
 | `OLLAMA_EMBED_MODEL`     | `BGE-M3`                  | embedding model                 |
 | `LLAMACPP_RERANK_URL`    | *(required with `RERANKER=True`)* | reranker: `llama-server --reranking` at this URL, **with** `/v1` (e.g. `http://localhost:8002/v1`) |
@@ -97,7 +96,6 @@ EMBED_QUERY_INSTRUCT="Given a question about the vLLM codebase or docs, retrieve
 | `QDRANT_COLLECTION`        | `chunks`                | Collection of the `embedding` method                     |
 | `QDRANT_HYBRID_COLLECTION` | `chunks_hybrid`         | Collection of the `hybrid` method                        |
 | `RERANK_CANDIDATES`        | `50`                    | Candidates fetched before reranking                      |
-| `CORPUS`                   | *(empty)*               | What the files are about, for the `REWRITE=True` prompts (e.g. `my cooking recipes`); `vllm` = prompts tuned for the evaluation corpus, set by `make` when `RAW` is the vLLM corpus |
 | `BM25_INDEX_DIR`           | `data/processed/bm25_index/` | BM25 index, relative to the **current directory** |
 | `CHUNKS_DIR`               | `data/processed/chunks/` | Chunks of the `bm25` method, relative to the **current directory** |
 | `EMBED_QUERY_INSTRUCT`     | *(empty)*               | Query instruction for instruction-tuned embedders (e.g. Qwen3-Embedding) |

@@ -4,11 +4,11 @@ It has two moments: `index` prepares the chunks once, then `retrieve` searches t
 
 ```
 index:     chunks ──▶ BM25 index and/or vectors
-retrieve:  question ──▶ [rewrite] ──▶ search ──▶ [rerank] ──▶ top K chunks
+retrieve:  question ──▶ search ──▶ [rerank] ──▶ top K chunks
 ```
 
 - **Three methods:** `bm25`, `embedding` and `hybrid` (default), chosen with `METHOD`. Use the same one to index and to search.
-- **Two options:** `REWRITE=True` acts before the search, `RERANKER=True` after it. Both are off by default.
+- **One option:** `RERANKER=True` acts after the search. It is off by default.
 - **Result:** the `K` best chunks (10 by default), best first, each with its file and position.
 - **Full rebuild:** indexing replaces the previous index of that method. If the folder gives no chunks, the old index stays.
 
@@ -80,26 +80,6 @@ This BM25 runs inside Qdrant: it does not use the files of `METHOD=bm25`.
 - It needs both Qdrant and the embedding server, for indexing and for each question.
 - Both searches have the same weight, whatever the question.
 
-# Rewrite (`REWRITE=True`)
-
-**Idea: let an LLM complete a vague question before the search.** Experimental.
-
-1. For BM25, the LLM gives up to 8 keywords.
-2. For embeddings, it gives one clear sentence. Hybrid does both, so it calls the LLM twice.
-3. The result is added **after** the original question, which is always kept: a small model could forget an exact name.
-
-```
-question:  how reset pasword ?
-BM25:      how reset pasword ? reset password account recovery
-embedding: how reset pasword ? How do I reset the password of my account?
-```
-
-`CORPUS` tells the LLM what the files are about.
-
-**Limits**
-
-- It is slower, and bad keywords can push good chunks down.
-
 # Reranker (`RERANKER=True`)
 
 **Idea: search wide, then re-read the candidates more carefully.**
@@ -107,8 +87,6 @@ embedding: how reset pasword ? How do I reset the password of my account?
 1. The search returns 50 candidates (`RERANK_CANDIDATES`) instead of `K`, or `K` if it is larger.
 2. A cross-encoder model reads the question together with each candidate (file path and text) and gives it a score. The search compared them separately, which is faster but less precise.
 3. Sort by this score and keep the `K` best.
-
-The reranker always reads the original question, even with `REWRITE=True`.
 
 **Limits**
 

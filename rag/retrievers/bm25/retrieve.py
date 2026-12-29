@@ -4,7 +4,6 @@ from typing import Any, Dict, List, Tuple
 
 import bm25s  # type: ignore[import-untyped]
 from rag.retrievers.rerank import rerank
-from rag.retrievers.rewrite import keywords_query
 from rag.validators import MinimalSource
 from rag.var import (
     CHUNKS_PATH,
@@ -36,17 +35,12 @@ def query_index(
     query: str,
     k: int = 10,
     reranker: bool = False,
-    rewrite: bool = False,
 ) -> List[MinimalSource]:
     """Return the top-``k`` sources for ``query``, reranked if asked."""
-    search_query = query
-    if rewrite:
-        search_query = keywords_query(query)
-        log.debug(f"rewrite (bm25): {search_query}")
     candidates = max(k, RERANK_CANDIDATES) if reranker else k
     log.debug("tokenize query...")
     query_tokens = bm25s.tokenize(
-        search_query, stopwords=STOPWORDS_EN_FR, stemmer=STEMMER,
+        query, stopwords=STOPWORDS_EN_FR, stemmer=STEMMER,
         show_progress=False,
     )
     log.debug("retrieve...")
@@ -64,8 +58,8 @@ def query_index(
 
 
 def retrieve(
-    query: str, k: int = 10, reranker: bool = False, rewrite: bool = False
+    query: str, k: int = 10, reranker: bool = False
 ) -> List[MinimalSource]:
     """Load the index from disk and return the top-``k`` sources."""
     retriever, chunks_meta = load_index()
-    return query_index(retriever, chunks_meta, query, k, reranker, rewrite)
+    return query_index(retriever, chunks_meta, query, k, reranker)

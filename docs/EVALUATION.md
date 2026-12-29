@@ -11,7 +11,7 @@ It scores the search (see [RETRIEVE.md](RETRIEVE.md)), not the answers written b
 **Idea: ask every question once and save the results.**
 
 1. Read the questions from `DATASET_PATH`.
-2. Retrieve the `K` best chunks for each, with the chosen `METHOD`, `RERANKER` and `REWRITE`.
+2. Retrieve the `K` best chunks for each, with the chosen `METHOD` and `RERANKER`.
 3. Save them in `SAVE_DIRECTORY`, under the same file name as the dataset.
 
 Use one directory per configuration, otherwise the new results replace the old ones.
