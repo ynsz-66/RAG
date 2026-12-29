@@ -26,8 +26,6 @@ def run_indexing(
 ) -> List[Chunk]:
     log.info("Create chunks...")
     chunks = create_chunk(raw_path, max_chunk_size=max_chunk_size)
-    if not chunks:
-        return []
 
     texts = [c.content for c in chunks]
 

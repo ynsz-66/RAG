@@ -6,6 +6,7 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from rag.retrievers.embedding.indexing import embed_query, embed_target
+from rag.retrievers.limits import warn_few_chunks
 from rag.retrievers.rerank import rerank
 from rag.validators import MinimalSource
 from rag.var import (
@@ -40,6 +41,8 @@ def retrieve(
     hits = client.query_points(
         QDRANT_COLLECTION, query=vector, limit=limit
     ).points
+    if len(hits) < limit:  # the search returned the whole collection
+        warn_few_chunks(k, reranker, len(hits))
 
     sources = [
         MinimalSource(**{

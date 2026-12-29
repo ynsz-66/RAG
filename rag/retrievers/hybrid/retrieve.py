@@ -7,6 +7,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 
 from rag.retrievers.embedding.indexing import embed_query, embed_target
 from rag.retrievers.hybrid.indexing import TEXT_FIELD
+from rag.retrievers.limits import warn_few_chunks
 from rag.retrievers.rerank import rerank
 from rag.validators import MinimalSource
 from rag.var import (
@@ -57,6 +58,8 @@ def retrieve(
         query=models.FusionQuery(fusion=models.Fusion.RRF),
         limit=candidates,
     ).points
+    if len(hits) < candidates:  # the search returned the whole collection
+        warn_few_chunks(k, reranker, len(hits))
 
     sources = [
         MinimalSource(**{

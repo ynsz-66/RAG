@@ -1,4 +1,5 @@
 import fire  # type: ignore
+from fire.decorators import SetParseFns  # type: ignore
 
 import time
 from rag.openai_llm import get_llm
@@ -30,6 +31,16 @@ from rag.recall import recall_at
 log = logging.getLogger("rag")
 
 
+def parse_bool(value: str) -> bool:
+    """Fire only knows ``True``/``False``: ``false`` would be a truthy str."""
+    if value.lower() in ("true", "1"):
+        return True
+    if value.lower() in ("false", "0"):
+        return False
+    raise ValueError(f"expected True or False, got {value!r}")
+
+
+@SetParseFns(verbose=parse_bool)
 class CLI:
     """Local RAG: index a corpus, retrieve sources, answer questions.
 
@@ -55,6 +66,8 @@ class CLI:
         chunks = index(raw_path, max_chunk_size, method)
         print(f"{len(chunks)} chunks indexed from {raw_path}")
 
+    # query=str: Fire would read "cats, dogs" as a tuple
+    @SetParseFns(query=str, reranker=parse_bool)
     def retrieve(
         self,
         query: str,
@@ -63,10 +76,11 @@ class CLI:
         reranker: bool = False,
     ) -> None:
         """Print the top-k sources for a query."""
-        sources = get_retriever(method)(str(query), k, reranker)
+        sources = get_retriever(method)(query, k, reranker)
         for i, source in enumerate(sources, 1):
             print(f"--- [{i}] {source.file_path}\n{source.content}\n")
 
+    @SetParseFns(query=str, reranker=parse_bool)
     def answer(
         self, query: str,
         k: int = 10,
@@ -75,7 +89,6 @@ class CLI:
         reranker: bool = False,
     ) -> None:
         """Stream an LLM answer from the top sources."""
-        query = str(query)
         sources = get_retriever(method)(query, k, reranker)[:keep]
         prompt = answer_prompt(query, [s.content for s in sources])
         llm = get_llm()
@@ -87,6 +100,7 @@ class CLI:
             time.sleep(0.01)
         print()
 
+    @SetParseFns(reranker=parse_bool)
     def demo(
         self,
         k: int = 10,
@@ -143,6 +157,7 @@ class CLI:
             student_search_results_path,
         )
 
+    @SetParseFns(reranker=parse_bool)
     def search_dataset(
         self,
         dataset_path: str,

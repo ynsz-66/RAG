@@ -83,8 +83,6 @@ def run_indexing(
     check_qdrant()
     log.info("Create chunks...")
     chunks = create_chunk(raw_path, max_chunk_size=max_chunk_size)
-    if not chunks:
-        return []
 
     log.info(f"Embedding {len(chunks)} chunks with {embed_target()}...")
     vectors: List[List[float]] = []

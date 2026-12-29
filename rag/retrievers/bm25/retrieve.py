@@ -3,6 +3,7 @@ import json
 from typing import Any, Dict, List, Tuple
 
 import bm25s  # type: ignore[import-untyped]
+from rag.retrievers.limits import warn_few_chunks
 from rag.retrievers.rerank import rerank
 from rag.validators import MinimalSource
 from rag.var import (
@@ -38,6 +39,7 @@ def query_index(
 ) -> List[MinimalSource]:
     """Return the top-``k`` sources for ``query``, reranked if asked."""
     candidates = max(k, RERANK_CANDIDATES) if reranker else k
+    warn_few_chunks(k, reranker, len(chunks_meta))
     log.debug("tokenize query...")
     query_tokens = bm25s.tokenize(
         query, stopwords=STOPWORDS_EN_FR, stemmer=STEMMER,
@@ -45,7 +47,7 @@ def query_index(
     )
     log.debug("retrieve...")
     results, _ = retriever.retrieve(
-        query_tokens, k=candidates, show_progress=False
+        query_tokens, k=min(candidates, len(chunks_meta)), show_progress=False
     )
     fields = MinimalSource.model_fields
     sources = [

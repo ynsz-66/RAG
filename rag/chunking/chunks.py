@@ -41,7 +41,13 @@ def create_chunk(
     pdf: bool = True,
     txt: bool = True,
 ) -> List[Chunk]:
-    """Walk ``what_to_read`` and return chunks of enabled file types."""
+    """Walk ``what_to_read`` and return chunks of enabled file types,
+    or stop if there are none."""
+    if not os.path.isdir(what_to_read):
+        raise FileNotFoundError(
+            f"Folder not found: {what_to_read} "
+            f"(vLLM corpus: run make fetch-vllm)"
+        )
     chunks: List[Chunk] = []
 
     for directory, _, files in os.walk(what_to_read):
@@ -65,4 +71,9 @@ def create_chunk(
                 md=md, py=py, pdf=pdf, txt=txt,
             )
 
+    if not chunks:
+        raise ValueError(
+            f"Nothing to index in {what_to_read}: "
+            f"no text found in .md, .py, .pdf or .txt files"
+        )
     return chunks

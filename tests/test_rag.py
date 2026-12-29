@@ -5,8 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import fire  # type: ignore
 import pytest
 
+import rag.__main__ as cli
 from rag.chunking import create_chunk
 from rag.recall import recall_at
 from rag.validators import (
@@ -170,6 +172,72 @@ def test_bm25_end_to_end(host: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == os.path.join("docs", "cats.md")
     assert (host / "data/processed/bm25_index").is_dir()
+
+
+@pytest.mark.parametrize("folder, message", [
+    ("missing", "Folder not found: missing"),
+    ("empty", "Nothing to index in empty"),
+])
+def test_index_without_content_keeps_the_old_index(
+    host: Path, folder: str, message: str
+) -> None:
+    (host / "empty").mkdir()
+    index = ("-m", "rag", "index", "--method", "bm25", "--raw_path")
+    assert run(host, *index, "docs").returncode == 0
+    chunks = host / "data/processed/chunks/chunks.json"
+    before = chunks.read_text()
+    result = run(host, *index, folder)
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert chunks.read_text() == before
+
+
+def test_bm25_with_fewer_chunks_than_k(host: Path) -> None:
+    result = run(host, "-c", (
+        "import rag\n"
+        "from rag.retrievers.bm25 import retrieve as bm25\n"
+        "bm25.rerank = lambda query, sources, k: sources[:k]\n"
+        "n = len(rag.index('docs', method='bm25'))\n"
+        "for _ in range(2):\n"
+        "    assert len(rag.retrieve('cats', k=99, method='bm25')) == n\n"
+        "assert len(rag.retrieve('cats', 1, 'bm25', reranker=True)) == 1"
+    ))
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.count("K=99 but the index only has") == 1
+    assert "RERANK_CANDIDATES=50 but the index only has" in result.stderr
+
+
+@pytest.mark.parametrize("flag, expected", [
+    (("--reranker", "false"), False), (("--reranker", "0"), False),
+    (("--reranker", "true"), True), (("--reranker",), True), ((), False),
+])
+def test_cli_reads_flags_and_query_as_typed(
+    monkeypatch: pytest.MonkeyPatch, flag: tuple[str, ...], expected: bool
+) -> None:
+    calls: list[tuple[str, int, bool]] = []
+
+    def retriever(query: str, k: int, reranker: bool) -> list[MinimalSource]:
+        calls.append((query, k, reranker))
+        return []
+
+    monkeypatch.setattr(cli, "get_retriever", lambda method: retriever)
+    fire.Fire(cli.CLI, ["retrieve", "cats, dogs", *flag])
+    assert calls == [("cats, dogs", 10, expected)]
+
+
+def test_cli_rejects_unknown_flag_value(host: Path) -> None:
+    result = run(host, "-m", "rag", "retrieve", "cats", "--verbose", "maybe")
+    assert result.returncode == 1
+    assert "expected True or False, got 'maybe'" in result.stderr
+
+
+def test_hybrid_checks_stemmer_before_embedding(host: Path) -> None:
+    result = run(
+        host, "-m", "rag", "index", "docs", BM25_STEMMER_LANG="porter",
+        QDRANT_URL="http://127.0.0.1:9",
+    )
+    assert result.returncode == 1
+    assert "BM25_STEMMER_LANG=porter is not supported" in result.stderr
 
 
 def test_import_has_no_side_effect(host: Path) -> None:

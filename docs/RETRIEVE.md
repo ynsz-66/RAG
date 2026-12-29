@@ -10,6 +10,7 @@ retrieve:  question ──▶ search ──▶ [rerank] ──▶ top K chunks
 - **Three methods:** `bm25`, `embedding` and `hybrid` (default), chosen with `METHOD`. Use the same one to index and to search.
 - **One option:** `RERANKER=True` acts after the search. It is off by default.
 - **Result:** the `K` best chunks (10 by default), best first, each with its file and position.
+- **Small index:** with fewer chunks than `K` or `RERANK_CANDIDATES`, all of them are used, with a warning.
 - **Full rebuild:** indexing replaces the previous index of that method. If the folder gives no chunks, the old index stays.
 
 Only the chunk text is searched. Markdown and Python chunks include their file path in it (see [the header](CHUNKING.md#the-header)); for other files, the file name is not searched.
@@ -33,7 +34,6 @@ chunk B:  "Set the URL."            → shares nothing
 
 - Synonyms do not match: "remove" does not find "delete".
 - It always returns `K` chunks, even when none shares a word with the question.
-- `K` larger than the number of chunks is an error. With `RERANKER=True`, this happens below 50 chunks (`RERANK_CANDIDATES`).
 - Stems follow one language for the whole corpus (`BM25_STEMMER_LANG`).
 
 # Embedding (`METHOD=embedding`)

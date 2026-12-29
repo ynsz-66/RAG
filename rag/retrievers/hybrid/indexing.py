@@ -19,11 +19,16 @@ def run_indexing(
     max_chunk_size: int = 2000,
 ) -> List[Chunk]:
     """Store dense vectors in Qdrant, then BM25-index the chunk text."""
+    # before embed_index, which replaces the collection
+    languages = [language.value for language in models.SnowballLanguage]
+    if STEMMER_LANG not in languages:
+        raise ValueError(
+            f"BM25_STEMMER_LANG={STEMMER_LANG} is not supported by Qdrant, "
+            f"use one of: {', '.join(languages)}"
+        )
     chunks = embed_index(
         raw_path, max_chunk_size, collection=QDRANT_HYBRID_COLLECTION
     )
-    if not chunks:
-        return []
 
     log.info("Building Qdrant BM25 text index...")
     QdrantClient(url=QDRANT_URL, timeout=60).create_payload_index(
