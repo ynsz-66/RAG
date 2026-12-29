@@ -1,22 +1,13 @@
 import ast
-from typing import List, Optional
+import logging
+from typing import Callable, List, Literal, Tuple
 
 from rag.validators import Chunk
 
+log = logging.getLogger(__name__)
 
-def make_header(
-    class_name: Optional[str] = None,
-    func_name: Optional[str] = None,
-) -> str:
-    """Build a class/function context header, or an empty string."""
-    lines = []
-    if class_name:
-        lines.append(f"# Class: {class_name}")
-    if func_name:
-        lines.append(f"# Function: {func_name}")
-    if not lines:
-        return ""
-    return "\n".join(lines) + "\n\n"
+ChunkType = Literal[".py", ".md"]
+DEFINITIONS = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def flush(
@@ -25,14 +16,15 @@ def flush(
     buf: str,
     start: int,
     header: str = "",
+    chunk_type: ChunkType = ".py",
 ) -> None:
-    """Append ``header + buf`` (``buf`` starting at ``start``) if not empty."""
-    if not buf:
+    """Append ``header + buf`` (``buf`` starting at ``start``) if not blank."""
+    if not buf.strip():
         return
     chunks.append(Chunk(
         file_path=file_path,
         content=header + buf,
-        type=".py",
+        type=chunk_type,
         first_character_index=start,
         last_character_index=start + len(buf),
     ))
@@ -44,35 +36,33 @@ def append_split(
     content: str,
     start: int,
     max_chunk_size: int,
-    header: str = "",
+    header_at: Callable[[int], str],
+    chunk_type: ChunkType = ".py",
 ) -> None:
-    """Append ``content`` (at offset ``start``) as size-bounded chunks."""
-    effective_max = max(1, max_chunk_size - len(header))
+    """Append ``content`` (at offset ``start``) as size-bounded chunks.
 
-    if len(content) <= effective_max:
-        flush(chunks, file_path, content, start, header)
+    ``header_at`` gives the header of the chunk starting at an offset.
+    """
+    header = header_at(start)
+    if len(header) + len(content) <= max_chunk_size:
+        flush(chunks, file_path, content, start, header, chunk_type)
         return
 
     buf = ""
-    buf_start = start
-    pos = start
     for line in content.splitlines(keepends=True):
-        if len(line) > effective_max:
-            flush(chunks, file_path, buf, buf_start, header)
+        if buf and len(header) + len(buf) + len(line) > max_chunk_size:
+            flush(chunks, file_path, buf, start, header, chunk_type)
+            start += len(buf)
             buf = ""
-            for i in range(0, len(line), effective_max):
-                piece = line[i:i + effective_max]
-                flush(chunks, file_path, piece, pos + i, header)
-        elif len(buf) + len(line) <= effective_max:
-            if not buf:
-                buf_start = pos
-            buf += line
-        else:
-            flush(chunks, file_path, buf, buf_start, header)
-            buf = line
-            buf_start = pos
-        pos += len(line)
-    flush(chunks, file_path, buf, buf_start, header)
+        if not buf:
+            header = header_at(start)
+        buf += line
+        while buf and len(header) + len(buf) > max_chunk_size:
+            piece = buf[:max(1, max_chunk_size - len(header))]
+            flush(chunks, file_path, piece, start, header, chunk_type)
+            start += len(piece)
+            buf = buf[len(piece):]
+    flush(chunks, file_path, buf, start, header, chunk_type)
 
 
 def get_python_chunks(
@@ -81,63 +71,46 @@ def get_python_chunks(
     max_chunk_size: int,
     chunks: List[Chunk],
 ) -> None:
-    """Chunk Python source on top-level function/class boundaries."""
-    lines = content.splitlines()
+    """Chunk Python source on top-level function/class boundaries.
 
+    Each chunk is headed by its file path, then by every class/function its
+    first character is in.
+    """
     line_offsets: List[int] = [0]
-    for line in lines:
+    # not splitlines(): ast only ends a line on "\n"
+    for line in content.split("\n"):
         line_offsets.append(line_offsets[-1] + len(line) + 1)
 
-    tree = ast.parse(content)
+    try:
+        tree = ast.parse(content)
+    except (SyntaxError, ValueError) as e:  # ValueError: null bytes
+        log.warning(f"{file_path}: invalid Python, split by lines ({e})")
+        tree = ast.Module(body=[], type_ignores=[])
 
-    nodes = [
-        n for n in ast.iter_child_nodes(tree)
-        if isinstance(n, (ast.FunctionDef, ast.ClassDef))
-    ]
-
-    nodes = sorted(nodes, key=lambda n: n.lineno)
-
-    cursor = 0
-
-    for node in nodes:
-        start_line = node.lineno - 1
-        end_line = node.end_lineno if node.end_lineno is not None else 0
-
-        if start_line > cursor:
-            header_text = content[
-                line_offsets[cursor]:line_offsets[start_line]
-            ]
-            append_split(
-                chunks,
-                file_path,
-                header_text,
-                line_offsets[cursor],
-                max_chunk_size,
-            )
-
-        if isinstance(node, ast.ClassDef):
-            node_header = make_header(class_name=node.name)
-        else:
-            node_header = make_header(func_name=node.name)
-
-        text = content[line_offsets[start_line]:line_offsets[end_line]]
-        append_split(
-            chunks,
-            file_path,
-            text,
-            line_offsets[start_line],
-            max_chunk_size,
-            node_header,
+    # (start, end, header line); ast.walk yields parents before children
+    scopes: List[Tuple[int, int, str]] = []
+    bounds = [0]
+    for node in ast.walk(tree):
+        if not isinstance(node, DEFINITIONS):
+            continue
+        # node.lineno is the def/class line, below its decorators
+        first_line = min(
+            [node.lineno, *(d.lineno for d in node.decorator_list)]
         )
+        start = line_offsets[first_line - 1]
+        end = line_offsets[node.end_lineno or node.lineno]
+        kind = "Class" if isinstance(node, ast.ClassDef) else "Function"
+        scopes.append((start, end, f"# {kind}: {node.name}\n"))
+        if node in tree.body:
+            bounds += [start, end]
+    bounds.append(len(content))
 
-        cursor = end_line
+    def header_at(offset: int) -> str:
+        names = [name for start, end, name in scopes if start <= offset < end]
+        return "".join([f"# File: {file_path}\n", *names]) + "\n"
 
-    if line_offsets[cursor] < len(content):
-        final_text = content[line_offsets[cursor]:]
+    for start, end in zip(bounds, bounds[1:]):
         append_split(
-            chunks,
-            file_path,
-            final_text,
-            line_offsets[cursor],
-            max_chunk_size,
+            chunks, file_path, content[start:end], start, max_chunk_size,
+            header_at,
         )

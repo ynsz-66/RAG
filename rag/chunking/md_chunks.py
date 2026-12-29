@@ -1,74 +1,32 @@
-import os
 import re
-from typing import List, Literal, Tuple
+from typing import List, Tuple
 
 from rag.validators import Chunk
 
-ChunkType = Literal[".py", ".md", ".pdf", ".txt"]
+from .py_chunks import append_split
+
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+# "## Title ##" -> level "##", title "Title"
+HEADING = re.compile(r"(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 
 
-def chunk_type_of(file_path: str) -> ChunkType:
-    """Return the chunk ``type`` literal for a given file path."""
-    return ".md" if os.path.basename(file_path).endswith(".md") else ".py"
-
-
-def get_chunks(
-    sections: List[Tuple[int, str]],
-    max_chunk_size: int,
-    chunks: List[Chunk],
-    file_path: str,
-) -> None:
-    """Split ``(offset, section)`` pairs into size-bounded chunks."""
-    chunk_type = chunk_type_of(file_path)
-    for offset, section in sections:
-        if len(section) <= max_chunk_size:
-            chunks.append(Chunk(
-                file_path=file_path,
-                content=section,
-                type=chunk_type,
-                first_character_index=offset,
-                last_character_index=offset + len(section),
-            ))
-        else:
-            paragraphes: List[str] = section.split("\n\n")
-            for i in range(1, len(paragraphes)):
-                paragraphes[i] = "\n\n" + paragraphes[i]
-
-            while len(paragraphes) > 0:
-                new_chunk, consumed = recur("", paragraphes, max_chunk_size)
-                chunks.append(Chunk(
-                    file_path=file_path,
-                    content=new_chunk,
-                    type=chunk_type,
-                    first_character_index=offset,
-                    last_character_index=offset + len(new_chunk),
-                ))
-                offset += consumed
-
-
-def recur(
-    new_section: str,
-    paragraphes: List[str],
-    max_chunk_size: int,
-) -> Tuple[str, int]:
-    """Greedily pack paragraphs (consumed in place) into one chunk.
-
-    Returns the chunk and the number of source characters consumed.
-    """
-    consumed = 0
-    while len(new_section) < max_chunk_size and len(paragraphes) > 0:
-        if len(new_section) + len(paragraphes[0]) <= max_chunk_size:
-            paragraph = paragraphes.pop(0)
-            new_section += paragraph
-            consumed += len(paragraph)
-        elif len(new_section) == 0:
-            # shortcut: tail of an oversized paragraph is dropped
-            paragraph = paragraphes.pop(0)
-            new_section = paragraph[:max_chunk_size]
-            consumed += len(paragraph)
-        else:
-            break
-    return new_section, consumed
+def find_headings(content: str) -> List[Tuple[int, int, str]]:
+    """Return each heading as ``(offset, level, title)``, ignoring fenced
+    code blocks."""
+    headings: List[Tuple[int, int, str]] = []
+    fence = ""  # marker of the open code block, if any
+    pos = 0
+    for line in content.splitlines(keepends=True):
+        marker = FENCE.match(line)
+        heading = HEADING.match(line)
+        if marker and not fence:
+            fence = marker[1]
+        elif marker and marker[1].startswith(fence):
+            fence = ""
+        elif heading and not fence:
+            headings.append((pos, len(heading[1]), heading[2]))
+        pos += len(line)
+    return headings
 
 
 def get_md_chunks(
@@ -77,16 +35,25 @@ def get_md_chunks(
     max_chunk_size: int,
     chunks: List[Chunk],
 ) -> None:
-    """Chunk Markdown text on its heading boundaries."""
-    pattern = re.compile(r"^#{1,6}\s", re.MULTILINE)
+    """Chunk Markdown text on its heading boundaries.
 
-    starts = [m.start() for m in pattern.finditer(content)]
-    if not starts or starts[0] > 0:
-        starts.insert(0, 0)
-    bounds = starts + [len(content)]
-    sections = [
-        (bounds[i], content[bounds[i]:bounds[i + 1]])
-        for i in range(len(starts))
-    ]
+    Each chunk is headed by its file path, then by its section's title and
+    parent titles.
+    """
+    headings = find_headings(content)
+    ends = [offset for offset, _, _ in headings] + [len(content)]
+    file_line = f"# File: {file_path}\n"
+    append_split(  # text before the first heading
+        chunks, file_path, content[:ends[0]], 0, max_chunk_size,
+        lambda _: file_line + "\n", ".md",
+    )
 
-    get_chunks(sections, max_chunk_size, chunks, file_path)
+    parents: List[Tuple[int, str]] = []
+    for (start, level, title), end in zip(headings, ends[1:]):
+        parents = [p for p in parents if p[0] < level] + [(level, title)]
+        section = " > ".join(name for _, name in parents if name)
+        header = file_line + (f"# Section: {section}\n" if section else "")
+        append_split(
+            chunks, file_path, content[start:end], start, max_chunk_size,
+            lambda _: header + "\n", ".md",
+        )

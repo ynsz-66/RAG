@@ -10,7 +10,7 @@ import pytest
 from rag.chunking import create_chunk
 from rag.recall import recall_at
 from rag.validators import (
-    MinimalSearchResults, MinimalSource, StudentSearchResults,
+    Chunk, MinimalSearchResults, MinimalSource, StudentSearchResults,
 )
 
 REPO = Path(__file__).parent.parent
@@ -44,8 +44,11 @@ def run(
     )
 
 
-def test_chunks_match_their_offsets(host: Path) -> None:
-    chunks = create_chunk(str(host / "docs"), max_chunk_size=60)
+def test_chunks_match_their_offsets(
+    host: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(host)  # short paths: they count in the chunk size
+    chunks = create_chunk("docs", max_chunk_size=60)
     assert {Path(c.file_path).name for c in chunks} == {
         "cats.md", "engine.py", "notes.txt"
     }
@@ -53,6 +56,92 @@ def test_chunks_match_their_offsets(host: Path) -> None:
         text = DOCS[Path(c.file_path).name]
         body = text[c.first_character_index:c.last_character_index]
         assert body and c.content.endswith(body)  # .py: after a header
+
+
+def chunk_file(folder: Path, name: str, text: str, size: int) -> list[Chunk]:
+    """Chunk one file; every chunk must match its offsets in the source."""
+    (folder / name).write_text(text)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(folder)
+        chunks = create_chunk(".", max_chunk_size=size)
+    for c in chunks:
+        body = text[c.first_character_index:c.last_character_index]
+        assert body.strip() and c.content.endswith(body)
+        assert len(c.content) <= size
+        assert c.type == Path(name).suffix
+    return chunks
+
+
+def test_markdown_ignores_headings_in_code_blocks(tmp_path: Path) -> None:
+    text = ("intro\n# A\n````bash\n# comment\n```\n# again\n````\n"
+            "## B\nend\n")
+    chunks = chunk_file(tmp_path, "a.md", text, 200)
+    assert [c.content.split("\n\n")[0] for c in chunks] == [
+        "# File: a.md",
+        "# File: a.md\n# Section: A",
+        "# File: a.md\n# Section: A > B",
+    ]
+
+
+def test_markdown_header_lists_parent_titles(tmp_path: Path) -> None:
+    text = ("# Setup\n## Env ##\n#### API key\n" + "word\n" * 40 +
+            "## Run\n# FAQ\n")
+    chunks = chunk_file(tmp_path, "a.md", text, 120)
+    sections = [c.content.split("\n")[1] for c in chunks]
+    assert list(dict.fromkeys(sections)) == [
+        "# Section: Setup",
+        "# Section: Setup > Env",
+        "# Section: Setup > Env > API key",
+        "# Section: Setup > Run",
+        "# Section: FAQ",
+    ]
+    assert sections.count("# Section: Setup > Env > API key") > 1
+
+
+def test_markdown_keeps_oversized_paragraphs(tmp_path: Path) -> None:
+    text = "# A\n\n" + "word " * 50 + "\n\nend\n"
+    chunks = chunk_file(tmp_path, "a.md", text, 60)
+    header = "# File: a.md\n# Section: A\n\n"
+    assert "".join(c.content[len(header):] for c in chunks) == text
+
+
+def test_python_async_decorators_and_blank_lines(tmp_path: Path) -> None:
+    text = ("import os\n\n\n@cache\ndef f():\n    pass\n\n\n"
+            "async def g():\n    pass\n\n\n@final\nclass A:\n    x = 1")
+    chunks = chunk_file(tmp_path, "a.py", text, 200)
+    assert [c.content.strip() for c in chunks] == [
+        "# File: a.py\n\nimport os",
+        "# File: a.py\n# Function: f\n\n@cache\ndef f():\n    pass",
+        "# File: a.py\n# Function: g\n\nasync def g():\n    pass",
+        "# File: a.py\n# Class: A\n\n@final\nclass A:\n    x = 1",
+    ]
+
+
+def test_python_split_chunks_name_all_their_parents(tmp_path: Path) -> None:
+    body = "".join(f"            step_{i} = {i}\n" for i in range(30))
+    text = ("class Outer:\n    class Inner:\n        async def run(self):\n"
+            f"{body}\n\ndef top():\n    def nested():\n{body}")
+    chunks = chunk_file(tmp_path, "a.py", text, 200)
+    middle = {c.content.split("\n\n")[0] for c in chunks
+              if "class " not in c.content and "def " not in c.content}
+    assert middle == {
+        "# File: a.py\n# Class: Outer\n# Class: Inner\n# Function: run",
+        "# File: a.py\n# Function: top\n# Function: nested",
+    }
+
+
+def test_python_long_line_is_split_without_loss(tmp_path: Path) -> None:
+    text = "def f():\n    x = '" + "a" * 300 + "'\n    return x\n"
+    chunks = chunk_file(tmp_path, "a.py", text, 80)
+    header = "# File: a.py\n# Function: f\n\n"
+    assert all(c.content.startswith(header) for c in chunks)
+    assert "".join(c.content[len(header):] for c in chunks) == text
+
+
+@pytest.mark.parametrize("text", ["def broken(:\n    pass\n", "x = 1\0\n"])
+def test_invalid_python_is_still_indexed(tmp_path: Path, text: str) -> None:
+    chunks = chunk_file(tmp_path, "a.py", text, 200)
+    assert [c.content for c in chunks] == ["# File: a.py\n\n" + text]
 
 
 def test_recall() -> None:
