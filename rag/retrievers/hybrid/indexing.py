@@ -17,9 +17,10 @@ log = logging.getLogger(__name__)
 def run_indexing(
     raw_path: str,
     max_chunk_size: int = 2000,
+    full: bool = False,
 ) -> List[Chunk]:
     """Store dense vectors in Qdrant, then BM25-index the chunk text."""
-    # before embed_index, which replaces the collection
+    # before embed_index, which changes the collection
     languages = [language.value for language in models.SnowballLanguage]
     if STEMMER_LANG not in languages:
         raise ValueError(
@@ -27,7 +28,7 @@ def run_indexing(
             f"use one of: {', '.join(languages)}"
         )
     chunks = embed_index(
-        raw_path, max_chunk_size, collection=QDRANT_HYBRID_COLLECTION
+        raw_path, max_chunk_size, full, collection=QDRANT_HYBRID_COLLECTION
     )
 
     log.info("Building Qdrant BM25 text index...")

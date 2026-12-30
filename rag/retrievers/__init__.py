@@ -15,7 +15,7 @@ log = logging.getLogger(__name__)
 
 METHODS_NAME = ("bm25", "embedding", "hybrid")
 
-Indexer = Callable[[str, int], List[Chunk]]
+Indexer = Callable[[str, int, bool], List[Chunk]]
 Retriever = Callable[[str, int, bool], List[MinimalSource]]
 
 METHODS: Dict[int, Tuple[Indexer, Retriever]] = {
@@ -47,15 +47,18 @@ def get_retriever(method: str) -> Retriever:
 
 
 def index(
-    raw_path: str, max_chunk_size: int = 2000, method: str = "hybrid"
+    raw_path: str,
+    max_chunk_size: int = 2000,
+    method: str = "hybrid",
+    full: bool = False,
 ) -> List[Chunk]:
-    """Chunk and index the files under ``raw_path``; replaces the previous
-    index of ``method``."""
+    """Make the index of ``method`` match the files under ``raw_path``:
+    only new or modified chunks are embedded, all of them if ``full``."""
     indexer = get_indexer(method)
     log.info(f"Indexing {raw_path} (method {method})")
     if method != "bm25":
         log.info(f"Embeddings: {llm_backend()}, {embed_target()}")
-    return indexer(raw_path, max_chunk_size)
+    return indexer(raw_path, max_chunk_size, full)
 
 
 def retrieve(

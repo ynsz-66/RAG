@@ -56,14 +56,16 @@ class CLI:
         setup_logging(verbose)
         log.debug(f"backend: {llm_backend()}")
 
+    @SetParseFns(full=parse_bool)
     def index(
         self,
         raw_path: str,
         max_chunk_size: int = 2000,
         method: str = "hybrid",
+        full: bool = False,
     ) -> None:
-        """Chunk and index a corpus."""
-        chunks = index(raw_path, max_chunk_size, method)
+        """Index a corpus: embed only what changed, or all with --full."""
+        chunks = index(raw_path, max_chunk_size, method, full)
         print(f"{len(chunks)} chunks indexed from {raw_path}")
 
     # query=str: Fire would read "cats, dogs" as a tuple

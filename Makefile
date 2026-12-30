@@ -16,6 +16,7 @@ QDRANT_STORAGE  = qdrant_storage/
 METHOD   = hybrid
 LLM      = $(or $(LLM_BACKEND),ollama)
 RERANKER = False
+FULL     = False
 VERBOSE  = False
 K        = 10
 KEEP     = 3
@@ -75,7 +76,7 @@ help:
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "fclean"   "clean + delete Qdrant storage, BM25 index, chunks"
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "re"       "clean + up"
 	@printf "\n$(BOLD)Pipeline$(RESET)\n"
-	@printf "  $(CYAN)%-12s$(RESET) %s\n" "index"    "Start Qdrant + index RAW with METHOD"
+	@printf "  $(CYAN)%-12s$(RESET) %s\n" "index"    "Start Qdrant + index what changed in RAW with METHOD"
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "retrieve" "Top-K chunks for Q=\"...\""
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "answer"   "LLM answer for Q=\"...\""
 	@printf "  $(CYAN)%-12s$(RESET) %s\n" "demo"     "Interactive question -> answer loop"
@@ -93,6 +94,7 @@ help:
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "K"              "$(K)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "RERANKER"       "$(RERANKER)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "KEEP"           "$(KEEP)"
+	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "FULL"           "$(FULL) (True: index re-embeds everything)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "MAX_CHUNK_SIZE" "$(MAX_CHUNK_SIZE)"
 	@printf "  $(YELLOW)%-16s$(RESET) %s\n" "VERBOSE"        "$(VERBOSE) (True: debug logs + HTTP requests)"
 	@printf "\n$(BOLD)Example$(RESET)\n"
@@ -148,7 +150,7 @@ check-q:
 index:
 	$(call require_urls,,embed)
 	$(if $(filter bm25,$(METHOD)),,@docker compose up -d)
-	@uv run $(PYTHON) -m rag index $(RAW) --max-chunk-size $(MAX_CHUNK_SIZE) --method $(METHOD) --llm $(LLM) --verbose $(VERBOSE)
+	@uv run $(PYTHON) -m rag index $(RAW) --max-chunk-size $(MAX_CHUNK_SIZE) --method $(METHOD) --full $(FULL) --llm $(LLM) --verbose $(VERBOSE)
 
 retrieve: check-q
 	$(call require_urls,,llm embed rerank)

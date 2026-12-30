@@ -31,8 +31,7 @@ class Index:
     def run(self, full: bool = False) -> List[str]:
         """Index the notes, return only the texts embedded by this run."""
         self.embedded.clear()
-        options = {"full": True} if full else {}
-        indexing.run_indexing(str(self.notes), collection=NAME, **options)
+        indexing.run_indexing(str(self.notes), full=full, collection=NAME)
         return list(self.embedded)
 
     def stored(self) -> List[str]:
@@ -125,6 +124,21 @@ def test_failed_embedding_keeps_the_old_index(
     with pytest.raises(RuntimeError):
         index.run(full=full)
     assert index.stored() == before
+
+
+def test_other_vector_size_advises_a_full_index(
+    index: Index, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = index.stored()
+    index.write("fish.md", "# fish\n\nFish swim.\n")
+    monkeypatch.setattr(
+        indexing, "embed", lambda texts: [[1.0] * 3] * len(texts)
+    )
+    with pytest.raises(ValueError, match="FULL=True"):
+        index.run()
+    assert index.stored() == before
+    index.run(full=True)
+    assert len(index.stored()) == 4
 
 
 @pytest.mark.filterwarnings("ignore:Payload indexes have no effect")

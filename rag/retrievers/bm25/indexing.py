@@ -23,7 +23,10 @@ saving_progress_bar.find_newline_positions = partial(
 def run_indexing(
     raw_path: str,
     max_chunk_size: int = 2000,
+    full: bool = False,
 ) -> List[Chunk]:
+    """Rebuild the BM25 index, always in ``full``: scores depend on the
+    whole corpus, and there is nothing slow to skip."""
     log.info("Create chunks...")
     chunks = create_chunk(raw_path, max_chunk_size=max_chunk_size)
 
