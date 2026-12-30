@@ -192,8 +192,7 @@ switching backend: vectors from Ollama and vLLM aren't interchangeable.
 `evaluate` only measures **retrieval quality** (Recall@k of `retrieve`), not the answers.
 The datasets in `datasets_public/` are used **only** for it: questions about
 [vLLM](https://github.com/vllm-project/vllm) v0.10.1 (docs and code), each with its ground-truth sources
-(file path + character range). `AnsweredQuestions_edited/` holds the same questions reworded to be vague
-(docs: 100 questions, code: only 3).
+(file path + character range).
 
 ```bash
 make fetch-vllm        # the exact corpus the ground truth points to (data/raw/vllm-0.10.1/)
@@ -205,7 +204,7 @@ make evaluate STUDENT_ANSWER_PATH=results/search/dataset_docs_public.json DATASE
 ```
 
 `search-dataset` accepts the same `METHOD`, `LLM`, `K`, `RERANKER` as `retrieve`; use one `SAVE_DIRECTORY`
-per configuration (outputs keep the input's file name). Only `AnsweredQuestions[_edited]/` work with `evaluate`.
+per configuration (outputs keep the input's file name). Only `AnsweredQuestions/` works with `evaluate`.
 A ground-truth source is **found** when a retrieved chunk of the same file overlaps at least 5 % of it;
 Recall@k is the share found in the top-k, averaged over the questions.
 `make answer-dataset STUDENT_SEARCH_RESULTS_PATH=... SAVE_DIRECTORY=...` can also add an LLM answer per question (not scored).
