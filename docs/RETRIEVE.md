@@ -11,7 +11,8 @@ retrieve:  question ──▶ search ──▶ [rerank] ──▶ top K chunks
 - **One option:** `RERANKER=True` acts after the search. It is off by default.
 - **Result:** the `K` best chunks (10 by default), best first, each with its file and position.
 - **Small index:** with fewer chunks than `K` or `RERANK_CANDIDATES`, all of them are used, with a warning.
-- **Full rebuild:** indexing replaces the previous index of that method. If the folder gives no chunks, the old index stays.
+- **One folder per index:** after indexing, the index of that method matches the folder, and nothing else. If the folder gives no chunks, the old index stays.
+- **Incremental:** `embedding` and `hybrid` only embed what changed (see [below](#incremental-indexing)). `bm25` is always rebuilt: its scores depend on the whole corpus, and it is fast.
 
 Only the chunk text is searched. Markdown and Python chunks include their file path in it (see [the header](CHUNKING.md#the-header)); for other files, the file name is not searched.
 
@@ -42,8 +43,8 @@ chunk B:  "Set the URL."            → shares nothing
 
 An embedding model turns a text into a vector, a list of numbers. Texts with a similar meaning get vectors pointing in similar directions.
 
-1. When indexing, send the chunks to the embedding model, 32 at a time.
-2. Delete the old Qdrant collection, create a new one, and store each vector with its chunk.
+1. When indexing, send the new chunks to the embedding model, 32 at a time.
+2. Store each vector with its chunk in the Qdrant collection, then delete the chunks that no longer exist.
 3. For a question, compute its vector with the same model. If `EMBED_QUERY_INSTRUCT` is set, it is added before the question only, never before the chunks.
 4. Qdrant returns the `K` chunks whose vectors are closest (cosine similarity).
 
@@ -57,6 +58,21 @@ chunk:    "Delete an adapter with ..."   → close, without a shared word
 - Exact names and flags are matched less reliably than with BM25.
 - It always returns the closest chunks, even when they are unrelated.
 - Changing the embedding model or the backend requires a new `make index`. With vectors of the same size, forgetting it gives bad results **without any error**.
+
+## Incremental indexing
+
+Vectors are never compared. Each chunk gets an id: a hash of its path, text, position, embedding model and backend. Every file is read and split again, which is fast, then the ids are compared with those in Qdrant.
+
+```
+id only in the folder   → embed and store
+id in both              → nothing to do
+id only in Qdrant       → delete
+```
+
+- In a modified file, the chunks before the change are kept. Those after it are embedded again if their position moved.
+- A renamed or moved file is embedded again: its path is part of the chunk.
+- With no id in common (first run, other model, backend or folder), the collection is rebuilt.
+- `FULL=True` (`--full` in the CLI) embeds everything again. Use it if the model changed under the same name.
 
 # Hybrid (`METHOD=hybrid`)
 

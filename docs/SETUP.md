@@ -78,7 +78,7 @@ These models are only defaults: serve any model vLLM supports, then set the same
 
 The server URLs have no default: set them in `.env` (`make` and the CLI stop with an explicit message if one the command needs is missing). Use the machine's address instead of `localhost` if the servers run elsewhere, and always set `--api-key` if they are reachable from the internet.
 
-Changing the embedding model changes the vectors: re-run `make index` for `embedding` / `hybrid`.
+Changing the embedding model changes the vectors: re-run `make index` for `embedding` / `hybrid` (add `FULL=True` if the model kept the same name).
 
 If the embedding model expects an instruction on queries (e.g. `Qwen/Qwen3-Embedding-0.6B`), set `EMBED_QUERY_INSTRUCT` in `.env` (the variable is already in `.env.example`); leave it empty otherwise. Example:
 

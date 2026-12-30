@@ -44,12 +44,13 @@ vLLM, the reranker and all the variables: **[docs/SETUP.md](docs/SETUP.md)**.
 ## Usage
 
 ```bash
-make index    [RAW=path/] [METHOD=hybrid|bm25|embedding] [LLM=ollama|vllm]                      # start Qdrant (not for bm25), chunk + index a folder
+make index    [RAW=path/] [METHOD=hybrid|bm25|embedding] [LLM=ollama|vllm] [FULL=True]          # start Qdrant (not for bm25), index what changed in a folder
 make retrieve Q="your question" [K=10] [METHOD=...] [RERANKER=True]             # print the top-K sources
 make answer   Q="your question" [K=10] [KEEP=3] [METHOD=...] [RERANKER=True]    # answer from the top KEEP sources
 ```
 
 Index once (again after changing the corpus or the backend), then query as many times as you want.
+Indexing again only embeds new or modified chunks and removes deleted ones; `FULL=True` embeds everything again.
 Each target wraps `uv run python -m rag <index|retrieve|answer> ...`. Example:
 
 ```bash
@@ -73,7 +74,7 @@ The evaluation datasets only match the vLLM corpus, so `evaluate` is meaningful 
 | `make help` / `make`        | List all targets and their variables                     |
 | `make install`     | Install dependencies (`uv sync --extra vllm`)            |
 | `make up` / `down` | Start / stop the Qdrant container                        |
-| `make index`       | Index `RAW` with `METHOD` (starts Qdrant unless `bm25`)  |
+| `make index`       | Index what changed in `RAW` (starts Qdrant unless `bm25`) |
 | `make retrieve`    | Top-`K` chunks for `Q`                                   |
 | `make answer`      | LLM answer for `Q`                                       |
 | `make demo`        | Interactive question → answer loop (see [Demo](#demo))  |
@@ -116,7 +117,7 @@ for source in rag.retrieve("How do I reset my password?", k=5, method="hybrid"):
 
 - **Configuration**: the variables of [docs/SETUP.md](docs/SETUP.md), read once when `rag` is imported, from the environment first, then from the
   `.env` found in the current directory or its parents. Set them before the import.
-- **Shared Qdrant**: indexing **deletes and rebuilds** its collection. Two projects on the same Qdrant must set different
+- **Shared Qdrant**: indexing **deletes everything else** from its collection. Two projects on the same Qdrant must set different
   `QDRANT_COLLECTION` / `QDRANT_HYBRID_COLLECTION`, or each erases the other's index.
 - **Files**: `BM25_INDEX_DIR` and `CHUNKS_DIR` are relative to the current directory: index and query from the same one,
   or set absolute paths.
