@@ -72,6 +72,8 @@ id only in Qdrant       → delete
 - In a modified file, the chunks before the change are kept. Those after it are embedded again if their position moved.
 - A renamed or moved file is embedded again: its path is part of the chunk.
 - With no id in common (first run, other model, backend or folder), the collection is rebuilt.
+- Vectors are saved every 1024 chunks. If indexing stops midway, run `make index` again: it resumes from the last save. Until then, a first `hybrid` index cannot be searched.
+- When an existing collection is rebuilt, everything is saved at the end instead, so a crash while embedding keeps the old index.
 - `FULL=True` (`--full` in the CLI) embeds everything again. Use it if the model changed under the same name.
 
 # Hybrid (`METHOD=hybrid`)
