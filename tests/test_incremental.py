@@ -126,6 +126,56 @@ def test_failed_embedding_keeps_the_old_index(
     assert index.stored() == before
 
 
+@pytest.fixture
+def crash(index: Index, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Save every 2 chunks; the third one stops the first run only."""
+    crashed: List[bool] = []
+
+    def embed(texts: List[str]) -> List[List[float]]:
+        if len(index.embedded) == 2 and not crashed:
+            crashed.append(True)
+            raise RuntimeError("embedding server down")
+        return index.embed(texts)
+
+    monkeypatch.setattr(indexing, "BATCH_SIZE", 1)
+    monkeypatch.setattr(indexing, "SAVE_SIZE", 2)
+    monkeypatch.setattr(indexing, "embed", embed)
+
+
+def test_first_indexing_resumes_after_a_crash(
+    index: Index, crash: None
+) -> None:
+    index.client.delete_collection(NAME)
+    with pytest.raises(RuntimeError):
+        index.run()
+    assert len(index.stored()) == 2
+    assert len(index.run()) == 1
+    assert len(index.stored()) == 3
+
+
+def test_update_resumes_after_a_crash(index: Index, crash: None) -> None:
+    index.write("cats.md", "# cats\n\nCats purr.\n")
+    index.write("fish.md", "# fish\n\nFish swim.\n")
+    index.write("bees.md", "# bees\n\nBees buzz.\n")
+    with pytest.raises(RuntimeError):
+        index.run()
+    assert len(index.stored()) == 5  # 2 saved, nothing deleted yet
+    assert "All about cats." in "".join(index.stored())
+    assert len(index.run()) == 1
+    assert len(index.stored()) == 5
+    assert "All about cats." not in "".join(index.stored())
+
+
+def test_crashed_rebuild_keeps_the_old_index(
+    index: Index, crash: None
+) -> None:
+    before = index.stored()
+    index.write("fish.md", "# fish\n\nFish swim.\n")
+    with pytest.raises(RuntimeError):
+        index.run(full=True)
+    assert index.stored() == before
+
+
 def test_other_vector_size_advises_a_full_index(
     index: Index, monkeypatch: pytest.MonkeyPatch
 ) -> None:

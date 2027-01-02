@@ -20,6 +20,7 @@ from rag.var import (
 )
 
 BATCH_SIZE = 32
+SAVE_SIZE = 32 * BATCH_SIZE  # a crash loses at most this many embeddings
 SCROLL_SIZE = 10_000
 
 log = logging.getLogger(__name__)
@@ -102,10 +103,28 @@ def stored_ids(client: QdrantClient, collection: str) -> Set[Any]:
             return ids
 
 
-def check_vector_size(
-    client: QdrantClient, collection: str, size: int
+def embed_chunks(chunks: List[Chunk], progress: tqdm) -> List[List[float]]:
+    """Embed ``chunks``, ``BATCH_SIZE`` at a time."""
+    vectors: List[List[float]] = []
+    for i in range(0, len(chunks), BATCH_SIZE):
+        batch = chunks[i:i + BATCH_SIZE]
+        vectors.extend(embed([c.content for c in batch]))
+        progress.update(len(batch))
+    return vectors
+
+
+def prepare_collection(
+    client: QdrantClient, collection: str, size: int, rebuild: bool
 ) -> None:
-    """Stop if ``collection`` holds vectors of another ``size``."""
+    """Empty ``collection`` if ``rebuild``, else stop if it holds vectors
+    of another ``size``."""
+    if rebuild:
+        client.delete_collection(collection)
+        client.create_collection(
+            collection,
+            vectors_config=VectorParams(size=size, distance=Distance.COSINE),
+        )
+        return
     stored = client.get_collection(collection).config.params.vectors
     if isinstance(stored, VectorParams) and stored.size != size:
         raise ValueError(
@@ -141,32 +160,28 @@ def run_indexing(
         f"{len(stale)} to delete"
     )
 
-    log.info(f"Embedding {len(missing)} chunks with {embed_target()}...")
-    vectors: List[List[float]] = []
-    for i in tqdm(range(0, len(missing), BATCH_SIZE), unit="batch"):
-        batch = missing[i:i + BATCH_SIZE]
-        vectors.extend(embed([c.content for _, c in batch]))
-
-    log.info(f"Saving to Qdrant at {QDRANT_URL} (collection {collection})...")
-    if rebuild:
-        client.delete_collection(collection)
-        client.create_collection(
-            collection,
-            vectors_config=VectorParams(
-                size=len(vectors[0]), distance=Distance.COSINE
-            ),
-        )
-    elif vectors:
-        check_vector_size(client, collection, len(vectors[0]))
-    client.upload_points(
-        collection,
-        points=[
-            PointStruct(id=i, vector=v, payload=c.model_dump())
-            for (i, c), v in zip(missing, vectors)
-        ],
-        batch_size=256,
-        wait=True,
-    )
+    log.info(f"Embedding {len(missing)} chunks with {embed_target()}, "
+             f"saving to Qdrant at {QDRANT_URL} (collection {collection})...")
+    # an index to replace stays in place until all the vectors are ready
+    replace = rebuild and client.collection_exists(collection)
+    step = len(missing) if replace else SAVE_SIZE
+    with tqdm(total=len(missing), unit="chunk") as progress:
+        for start in range(0, len(missing), step):
+            part = missing[start:start + step]
+            vectors = embed_chunks([c for _, c in part], progress)
+            if start == 0:
+                prepare_collection(
+                    client, collection, len(vectors[0]), rebuild
+                )
+            client.upload_points(
+                collection,
+                points=[
+                    PointStruct(id=i, vector=v, payload=c.model_dump())
+                    for (i, c), v in zip(part, vectors)
+                ],
+                batch_size=256,
+                wait=True,
+            )
     if stale:  # last: a failure above keeps the old chunks searchable
         client.delete(collection, points_selector=stale)
     log.info(f"time = {time.time() - start_time:.2f} seconds")
